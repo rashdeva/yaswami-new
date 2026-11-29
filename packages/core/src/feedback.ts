@@ -68,7 +68,7 @@ export const HostSelfUpdateInput = z.object({
   feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable().optional()
     .describe('What the organizer gives a guest for leaving feedback, in their own words ("−10% на следующий визит"); null removes it. The organizer honours it themselves: the service does not check or pay it'),
   slug: HostPageSlug.nullable().optional().describe('Short address of their page, yaswami.com/<slug>; null releases it'),
-  page: HostPage.nullable().optional().describe('The page document: look (`theme`, `font`, `shape`, `tint_color`) and `blocks` in order; null returns the default page'),
+  page: HostPage.nullable().optional().describe('The page document: look (`theme`, `font`, `shape`, `header`, `tint_color`) and `blocks` in order; null returns the default page'),
 });
 export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
 

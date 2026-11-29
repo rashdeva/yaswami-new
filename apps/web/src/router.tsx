@@ -20,6 +20,7 @@ import { EditScreen } from './screens/EditScreen.tsx';
 import { EventScreen } from './screens/EventScreen.tsx';
 import { FeedScreen } from './screens/FeedScreen.tsx';
 import { HostScreen } from './screens/HostScreen.tsx';
+import { BadgesScreen } from './screens/BadgesScreen.tsx';
 import { PageEditScreen } from './screens/PageEditScreen.tsx';
 import { HostsScreen } from './screens/HostsScreen.tsx';
 import { ListScreen } from './screens/ListScreen.tsx';
@@ -342,6 +343,7 @@ function ProfilePage() {
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
       onEditPage={canEditPage ? () => void navigate({ to: '/my/page' }) : null}
+      onBadges={() => void navigate({ to: '/my/badges' })}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
@@ -364,14 +366,24 @@ const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settin
 /** Настройка своей страницы — организатору, которому открыта возможность `host_page`; остальным адрес ведёт в профиль. */
 function PageEditPage() {
   const navigate = useNavigate();
-  const { me } = useSession();
+  const { me, city } = useSession();
   const allowed = useFeature('host_page');
   const { onBack } = useShell();
   if (me === undefined) return <Spinner />;
   if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
-  return <PageEditScreen onBack={onBack} onSaved={() => void navigate({ to: '/my' })} />;
+  return <PageEditScreen city={city} onBack={onBack} onSaved={() => void navigate({ to: '/my' })} />;
 }
 const pageEditRoute = createRoute({ getParentRoute: () => app, path: '/my/page', component: PageEditPage });
+
+/** Значки мастера: какие заработаны и как открыть остальные. Не организатору адрес ведёт в профиль. */
+function BadgesPage() {
+  const { me } = useSession();
+  const { onBack } = useShell();
+  if (me === undefined) return <Spinner />;
+  if (!me?.host_id) return <Navigate to="/my" replace />;
+  return <BadgesScreen hostId={me.host_id} onBack={onBack} />;
+}
+const badgesRoute = createRoute({ getParentRoute: () => app, path: '/my/badges', component: BadgesPage });
 
 /** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
@@ -417,7 +429,7 @@ const edit = createRoute({ getParentRoute: () => personal, path: '/events/$id/ed
 const editSection = createRoute({ getParentRoute: () => personal, path: '/events/$id/edit/$section', component: () => <EditPage {...editSection.useParams()} /> });
 
 export const router = createRouter({
-  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, hostSlugRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, pageEditRoute, personal.addChildren([people, create, event, edit, editSection])])]),
+  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, hostSlugRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, pageEditRoute, badgesRoute, personal.addChildren([people, create, event, edit, editSection])])]),
   defaultNotFoundComponent: () => <Navigate to="/" replace />, // незнакомый адрес — на витрину
 });
 

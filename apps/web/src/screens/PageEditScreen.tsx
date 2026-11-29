@@ -2,36 +2,43 @@
 // Оформление видно сразу — экран красится так же, как будет выглядеть страница; сохраняется всё одной кнопкой.
 import { useEffect, useState } from 'react';
 import type { HostPage, HostPageBlock, HostSelf } from '@yaswami/core';
-import { HOST_PAGE_FONTS, HOST_PAGE_SHAPES, HOST_PAGE_THEMES, HostPage as HostPageSchema, HostPageSlug } from '@yaswami/core';
+import { HOST_PAGE_FONTS, HOST_PAGE_HEADERS, HOST_PAGE_SHAPES, HOST_PAGE_THEMES, HostPage as HostPageSchema, HostPageSlug } from '@yaswami/core';
 import { useHostSelf } from '../hooks/useHostFeedback.ts';
+import { useHost } from '../hooks/useHosts.ts';
 import { usePageLook } from '../hooks/usePageLook.ts';
-import { addable, addBlock, addSuggested, suggested, BLOCK_HINTS, BLOCK_LABELS, FONT_LABELS, moveBlock, removeBlock, setBlock, SHAPE_LABELS, SLUG_ERRORS, THEME_LABELS, TINTS } from '../pageEdit.ts';
+import { HostProfile } from './HostProfile.tsx';
+import { addable, addBlock, addSuggested, suggested, BLOCK_HINTS, BLOCK_LABELS, FONT_LABELS, HEADER_LABELS, moveBlock, removeBlock, setBlock, SHAPE_LABELS, SLUG_ERRORS, THEME_LABELS, TINTS } from '../pageEdit.ts';
 
 interface Props {
+  city: string;
   onBack: (() => void) | null;
   /** Сохранили: показать страницу. */
   onSaved: (self: HostSelf) => void;
 }
 
-export function PageEditScreen({ onBack, onSaved }: Props) {
+export function PageEditScreen({ city, onBack, onSaved }: Props) {
   const { self, save, saving, failed } = useHostSelf(true);
   useEffect(() => { document.title = 'Моя страница — Я с вами'; }, []);
   if (!self) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
-  return <Editor key={self.host_id} self={self} saving={saving} failed={failed} onBack={onBack} onSave={(input) => save(input, { onSuccess: onSaved })} />;
+  return <Editor key={self.host_id} self={self} city={city} saving={saving} failed={failed} onBack={onBack} onSave={(input) => save(input, { onSuccess: onSaved })} />;
 }
 
 interface EditorProps {
   self: HostSelf;
+  city: string;
   saving: boolean;
   failed: Error | null;
   onBack: (() => void) | null;
   onSave: (input: { slug: string | null; page: HostPage }) => void;
 }
 
-function Editor({ self, saving, failed, onBack, onSave }: EditorProps) {
+function Editor({ self, city, saving, failed, onBack, onSave }: EditorProps) {
   const [slug, setSlug] = useState(self.slug ?? '');
   const [page, setPage] = useState(self.page);
   const [error, setError] = useState<string | null>(null);
+  // «Как видят гости» — та же страница с несохранённым документом: порядок и оформление видно до сохранения.
+  const [preview, setPreview] = useState(false);
+  const { host, loaded } = useHost(self.host_id);
   usePageLook(page);
 
   const submit = () => {
@@ -51,6 +58,15 @@ function Editor({ self, saving, failed, onBack, onSave }: EditorProps) {
         <h1>Моя страница</h1>
       </div>
 
+      <div className="chips" role="group" aria-label="Что показать" style={{ marginTop: 12 }}>
+        <button type="button" className="chip" aria-pressed={!preview} onClick={() => setPreview(false)}>Настройка</button>
+        <button type="button" className="chip" aria-pressed={preview} disabled={!host} onClick={() => setPreview(true)}>Как видят гости</button>
+      </div>
+
+      {preview && host ? (
+        <HostProfile host={{ ...host, page }} loaded={loaded} city={city} own={false} events onOpenEvent={() => {}} onOpenProduct={() => {}} />
+      ) : (
+      <>
       <h2>Адрес</h2>
       <div className="group">
         <label className="row">
@@ -62,9 +78,15 @@ function Editor({ self, saving, failed, onBack, onSave }: EditorProps) {
       <p className="note">Одна ссылка для Instagram, канала и ответов. Пусто — страница открывается по обычной ссылке.</p>
 
       <h2>Оформление</h2>
+      <p className="caption">Тема</p>
       <Choice label="Тема" options={HOST_PAGE_THEMES} labels={THEME_LABELS} value={page.theme} onPick={(theme) => setPage({ ...page, theme })} />
+      <p className="caption">Шапка</p>
+      <Choice label="Шапка" options={HOST_PAGE_HEADERS} labels={HEADER_LABELS} value={page.header} onPick={(header) => setPage({ ...page, header })} />
+      <p className="caption">Шрифт заголовков</p>
       <Choice label="Шрифт заголовков" options={HOST_PAGE_FONTS} labels={FONT_LABELS} value={page.font} onPick={(font) => setPage({ ...page, font })} />
+      <p className="caption">Форма кнопок и карточек</p>
       <Choice label="Форма" options={HOST_PAGE_SHAPES} labels={SHAPE_LABELS} value={page.shape} onPick={(shape) => setPage({ ...page, shape })} />
+      <p className="caption">Главный цвет</p>
       <div className="swatches" role="group" aria-label="Главный цвет">
         {TINTS.map((tint) => (
           <button key={tint ?? 'theme'} type="button" aria-pressed={page.tint_color === tint} aria-label={tint ? `Цвет ${tint}` : 'Цвет темы'}
@@ -105,6 +127,9 @@ function Editor({ self, saving, failed, onBack, onSave }: EditorProps) {
             ))}
           </div>
         </>
+      )}
+
+      </>
       )}
 
       {(error ?? failed?.message) && <p className="note" role="alert">{error ?? failed?.message}</p>}

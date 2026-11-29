@@ -44,7 +44,8 @@ export function HostScreen({ id, city, onOpenEvent, onOpenProduct, onBack, own, 
     );
   }
 
-  const contact = host.page.blocks.find((b) => b.type === 'contact');
+  // Свою страницу мастер видит без «Написать»: писать самому себе незачем.
+  const contact = own(host.id) ? undefined : host.page.blocks.find((b) => b.type === 'contact');
   return (
     <>
       <HostProfile host={host} loaded={loaded} city={city} own={own(host.id)} events onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}

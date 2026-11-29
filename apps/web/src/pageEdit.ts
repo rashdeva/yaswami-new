@@ -1,11 +1,12 @@
 // Правка документа страницы Host (ADR-0016) без React: что как называется и как меняется список блоков.
-import type { HostPage, HostPageBlock, HostPageFont, HostPageShape, HostPageSuggestions, HostPageTheme } from '@yaswami/core';
+import type { HostPage, HostPageBlock, HostPageFont, HostPageHeader, HostPageShape, HostPageSuggestions, HostPageTheme } from '@yaswami/core';
 import { HOST_PAGE_BLOCKS_MAX } from '@yaswami/core';
 
 type BlockType = HostPageBlock['type'];
 
 export const THEME_LABELS: Record<HostPageTheme, string> = { standard: 'Как у всех', sand: 'Песок', night: 'Ночь', mint: 'Мята' };
 export const FONT_LABELS: Record<HostPageFont, string> = { standard: 'Простой', serif: 'Книжный', display: 'Плотный' };
+export const HEADER_LABELS: Record<HostPageHeader, string> = { standard: 'Цветная', cover: 'С фото', centered: 'Портрет' };
 export const SHAPE_LABELS: Record<HostPageShape, string> = { sharp: 'Строгая', soft: 'Мягкая', round: 'Круглая' };
 /** Цвета на выбор; `null` — цвет темы. Любой другой цвет можно задать словами через бота или агента. */
 export const TINTS: (string | null)[] = [null, '#b8481f', '#1f4fb8', '#0f6e56', '#7a2e6b', '#2b2b2f', '#f2b84b'];

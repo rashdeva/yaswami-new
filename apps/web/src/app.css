@@ -708,15 +708,31 @@ h2.today { color: var(--btn); }
 .swatches { display: flex; gap: 10px; padding: 4px 16px 0; flex-wrap: wrap; }
 .swatches button { width: 44px; height: 44px; border-radius: 50%; border: .5px solid var(--line); background: var(--mat); cursor: pointer; font-weight: 600; }
 .swatches button[aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 2px; }
-/* Значки организатора: заработанные — в цвете, закрытые (их видит только он сам) — серые, с подсказкой. */
+/* Значки организатора на его странице: только заработанные. */
 .badges { display: flex; gap: 6px; margin: 12px 16px 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
 .badges li { flex: none; width: 76px; text-align: center; font-size: 12px; line-height: 1.2; }
 .badges img { display: block; width: 56px; height: 56px; margin: 0 auto 4px; }
-.badges li[data-off] img { filter: grayscale(1); opacity: .35; }
-.badges li[data-off] { color: var(--hint); }
-/* Закрытый значок несёт подсказку в две-три строки: ему нужно место, иначе слова рвутся по слогам. */
-.badges li[data-off]:has(small) { width: 112px; }
-.badges small { display: block; margin-top: 2px; font-size: 11px; color: var(--hint); }
 .blk .row.found { padding: 10px 0 10px 18px; }
 .blk .row.found > .grow { font-weight: 400; font-size: 15px; }
 .blk .row.found a { color: var(--btn); font-size: 13px; white-space: nowrap; }
+/* Шапка страницы Host: с фото во всю шапку (pic) и с крупным портретом без плашки (mid). */
+.hero.pic { min-height: 340px; display: flex; flex-direction: column; justify-content: flex-end; }
+.hero.pic::before { z-index: 1; background: linear-gradient(rgba(0, 0, 0, .25), transparent 30%, transparent 45%, rgba(0, 0, 0, .78)); }
+.hero.pic > :not(.bg) { z-index: 2; }
+.hero.pic .face { display: none; }
+.hero.pic .back { align-self: flex-start; margin-bottom: auto; }
+:root .hero.pic, :root .hero.pic small { color: #fff; }
+.hero.mid { background: none; box-shadow: none; text-align: center; padding-bottom: 6px; }
+.hero.mid::before { display: none; }
+.hero.mid .face { width: 132px; height: 132px; margin: 8px auto 0; box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--btn); }
+.hero.mid .back { display: block; margin-right: auto; }
+:root .hero.mid { color: var(--text); }
+:root .hero.mid small { color: var(--hint); }
+:root .hero.mid :is(.back, .tools button) { background: var(--glass); border-color: var(--stroke); color: var(--text); }
+/* Значки мастера отдельным экраном: все двенадцать, закрытые — серые, с подсказкой, как открыть. */
+.badge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 8px; margin: 16px 16px 0; padding: 0; list-style: none; text-align: center; font-size: 14px; font-weight: 500; }
+.badge-grid img { display: block; width: 84px; height: 84px; margin: 0 auto 4px; }
+.badge-grid li[data-off] img { filter: grayscale(1); opacity: .35; }
+.badge-grid li[data-off] { color: var(--hint); }
+.badge-grid small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--hint); }
+.caption { margin: 14px 20px 6px; font-size: 13px; color: var(--hint); }

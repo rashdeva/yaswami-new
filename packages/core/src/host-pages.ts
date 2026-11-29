@@ -35,6 +35,13 @@ export type HostPageTheme = (typeof HOST_PAGE_THEMES)[number];
 export const HOST_PAGE_FONTS = ['standard', 'serif', 'display'] as const;
 export type HostPageFont = (typeof HOST_PAGE_FONTS)[number];
 
+/**
+ * Шапка страницы: `standard` — цветная плашка с аватаркой, как у всех; `cover` — первое фото сообщества во всю шапку,
+ * имя поверх (фото нет — рисуется `standard`); `centered` — крупный портрет по центру без плашки. В Luma такого нет.
+ */
+export const HOST_PAGE_HEADERS = ['standard', 'cover', 'centered'] as const;
+export type HostPageHeader = (typeof HOST_PAGE_HEADERS)[number];
+
 /** Форма кнопок и карточек. В Luma такого нет. */
 export const HOST_PAGE_SHAPES = ['sharp', 'soft', 'round'] as const;
 export type HostPageShape = (typeof HOST_PAGE_SHAPES)[number];
@@ -116,6 +123,7 @@ export const HostPage = z.object({
   theme: z.enum(HOST_PAGE_THEMES).default('standard'),
   font: z.enum(HOST_PAGE_FONTS).default('standard'),
   shape: z.enum(HOST_PAGE_SHAPES).default('soft'),
+  header: z.enum(HOST_PAGE_HEADERS).default('standard'),
   tint_color: TintColor.nullable().default(null).describe('Main color, #rrggbb; null — the color of the theme'),
   blocks: z.array(HostPageBlock).max(HOST_PAGE_BLOCKS_MAX),
 }).superRefine((page, ctx) => {

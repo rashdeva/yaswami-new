@@ -124,9 +124,12 @@ export function HostProfile({ host, loaded, city, own, back, tools, lead, events
     ),
   };
   const topic = host.topics[0];
+  // Шапка с фото — первое фото сообщества; пока фото нет (или страница ещё грузится), шапка обычная.
+  const cover = host.page.header === 'cover' ? host.photos[0]?.url : undefined;
   return (
     <>
-      <div className={`hero${back ? '' : ' nb'}`} data-topic={topicSlug(topic)}>
+      <div className={`hero${back ? '' : ' nb'}${cover ? ' pic' : host.page.header === 'centered' ? ' mid' : ''}`} data-topic={topicSlug(topic)}>
+        {cover && <img className="bg" src={cover} alt="" />}
         {back}
         {tools && <div className="tools">{tools}</div>}
         {/* фото нет или скрыто — Telegram отвечает 404, тогда иконка темы */}
@@ -139,7 +142,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, lead, events
 
       {host.summary && <div className="group"><div className="meta"><div className="text">{host.summary}</div></div></div>}
       {lead}
-      <HostBadges earned={host.badges} own={own} />
+      <HostBadges earned={host.badges} />
 
       {host.page.blocks.map((block, i) => <Fragment key={`${block.type}-${i}`}>{sections[block.type]?.(block as never) ?? null}</Fragment>)}
       {/* Свои отзывы мастеру нужны всегда: там его ссылка для клиентов и бонус, даже если блок он со страницы убрал. */}
