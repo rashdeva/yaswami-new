@@ -677,3 +677,33 @@ h2.today { color: var(--btn); }
 .hero .face, .hero .avatar.big { width: 96px; height: 96px; }
 .hero .avatar.big { font-size: 40px; }
 .hero .avatar.big svg { width: 52px; height: 52px; }
+
+/* Страница Host по документу (ADR-0015): свои блоки и оформление. Цвета — в tokens.css. */
+:root[data-page-theme] .hero[data-topic] { --a: var(--page-a); --b: var(--page-b); }
+:root[data-page-tint] .hero[data-topic] { --a: var(--tint); --b: color-mix(in srgb, var(--tint) 62%, #000); }
+:root[data-page-tint] .hero, :root[data-page-tint] .hero small { color: var(--on-tint); }
+:root[data-page-font='serif'] :is(h1, h2, .facts b) { font-family: 'New York', 'Iowan Old Style', Georgia, 'Times New Roman', serif; letter-spacing: 0; }
+:root[data-page-font='display'] :is(h1, h2, .facts b) { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; font-weight: 800; letter-spacing: -.03em; }
+:root[data-page-shape='sharp'] :is(.group, .hero, .cta, .chip, .ev, .product) { border-radius: 10px; }
+:root[data-page-shape='round'] :is(.group, .ev, .product) { border-radius: 34px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin: 12px 16px 0; }
+.facts a { margin: 0; padding: 12px 6px; text-align: center; text-decoration: none; color: inherit; min-height: 44px; }
+.facts b { display: block; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.facts small { display: block; margin-top: 2px; font-size: 12px; color: var(--hint); }
+.links { margin-top: 12px; }
+.links .row { justify-content: space-between; text-decoration: none; color: inherit; font-weight: 500; }
+.links .row > span[aria-hidden] { color: var(--hint); }
+.links .mention { padding: 12px 18px; font-weight: 400; }
+.links .mention small { display: block; margin-top: 3px; font-size: 13px; color: var(--hint); }
+/* Настройка страницы Host: блоки со стрелками, цвета на выбор. */
+.blk { margin-top: 10px; }
+.blk .row > .grow { flex: 1; min-width: 0; font-weight: 500; }
+.blk .row > .grow small { display: block; font-size: 13px; font-weight: 400; color: var(--hint); }
+.blk .row > button { flex: none; width: 44px; height: 44px; border: 0; background: none; cursor: pointer; color: var(--hint); }
+.blk .row > button:disabled { opacity: .3; cursor: default; }
+.blk .row.add { border: 0; border-top: .5px solid var(--line); background: none; color: var(--btn); cursor: pointer; }
+.blk .row.list { margin: 0; padding: 12px 18px; font-size: 14px; color: var(--hint); }
+.row .hint { color: var(--hint); }
+.swatches { display: flex; gap: 10px; padding: 4px 16px 0; flex-wrap: wrap; }
+.swatches button { width: 44px; height: 44px; border-radius: 50%; border: .5px solid var(--line); background: var(--mat); cursor: pointer; font-weight: 600; }
+.swatches button[aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 2px; }

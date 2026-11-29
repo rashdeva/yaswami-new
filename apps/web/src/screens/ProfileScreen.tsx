@@ -23,6 +23,8 @@ interface Props {
   /** Кнопка «назад» на странице; null — её рисует Telegram. */
   onBack: (() => void) | null;
   onSettings: () => void;
+  /** Настроить свою страницу: адрес, оформление, блоки. null — возможность не открыта. */
+  onEditPage: (() => void) | null;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
@@ -30,7 +32,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onOpenEvent, onOpenProduct, toast, children }: Props) {
+export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onEditPage, onOpenEvent, onOpenProduct, toast, children }: Props) {
   useViewed('profile_opened');
   useEffect(() => { document.title = 'Профиль — Я с вами'; }, []);
   const back = onBack && <button className="back" onClick={onBack}>← Все события</button>;
@@ -38,7 +40,7 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   return (
     <>
       {hostId ? (
-        <OwnHost id={hostId} city={city} back={back} settings={settings} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
+        <OwnHost id={hostId} city={city} back={back} settings={settings} onEditPage={onEditPage} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
           fallback={<Plain name={name} city={city} back={back} settings={settings} />} />
       ) : <Plain name={name} city={city} back={back} settings={settings} />}
 
@@ -71,6 +73,7 @@ interface OwnHostProps {
   city: string;
   back: ReactNode;
   settings: ReactNode;
+  onEditPage: (() => void) | null;
   fallback: ReactNode;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
@@ -78,16 +81,21 @@ interface OwnHostProps {
 }
 
 /** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
-function OwnHost({ id, city, back, settings, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
+function OwnHost({ id, city, back, settings, onEditPage, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
-  const share = () => shareLink(hostLink(id), `${host.name} — ${city}`, toast);
+  const share = () => shareLink(host.slug ? host.url : hostLink(id), `${host.name} — ${city}`, toast);
   return (
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
       tools={<><HeroButton icon="share" label="Поделиться профилем" onClick={share} />{settings}</>}
-      lead={<div className="profile-share"><button className="cta alt" onClick={share}>Поделиться профилем</button></div>} />
+      lead={(
+        <div className="profile-share">
+          <button className="cta alt" onClick={share}>Поделиться профилем</button>
+          {onEditPage && <button className="cta alt" onClick={onEditPage}>Настроить страницу</button>}
+        </div>
+      )} />
   );
 }

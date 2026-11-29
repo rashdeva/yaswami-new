@@ -20,6 +20,7 @@ import { EditScreen } from './screens/EditScreen.tsx';
 import { EventScreen } from './screens/EventScreen.tsx';
 import { FeedScreen } from './screens/FeedScreen.tsx';
 import { HostScreen } from './screens/HostScreen.tsx';
+import { PageEditScreen } from './screens/PageEditScreen.tsx';
 import { HostsScreen } from './screens/HostsScreen.tsx';
 import { ListScreen } from './screens/ListScreen.tsx';
 import { ProductScreen } from './screens/ProductScreen.tsx';
@@ -219,12 +220,31 @@ function HostPage() {
   const { onBack, toast } = useShell();
   return (
     <HostScreen key={id} id={id} city={city} onBack={onBack} toast={toast}
-      own={me?.host_id === id}
+      own={(host) => me?.host_id === host}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })} />
   );
 }
 const hostRoute = createRoute({ getParentRoute: () => app, path: '/hosts/$id', component: HostPage });
+
+/**
+ * Короткий адрес страницы Host: yaswami.com/<slug> (ADR-0015). Разделы приложения роутер выбирает раньше — они заданы
+ * точным путём, а занять их имена нельзя (RESERVED_SLUGS). Адрес, под которым никого нет, ведёт на витрину.
+ */
+function HostSlugPage() {
+  const { slug } = hostSlugRoute.useParams();
+  const navigate = useNavigate();
+  const { city, me } = useSession();
+  const { onBack, toast } = useShell();
+  const gone = useCallback(() => void navigate({ to: '/', replace: true }), [navigate]);
+  return (
+    <HostScreen key={slug} id={slug} city={city} onBack={onBack} toast={toast} onGone={gone}
+      own={(host) => me?.host_id === host}
+      onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
+      onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })} />
+  );
+}
+const hostSlugRoute = createRoute({ getParentRoute: () => app, path: '/$slug', component: HostSlugPage });
 
 /** Товары мастеров — вкладка таббара, когда мастеров набралось; по прямой ссылке открывается всегда. */
 function ProductsPage() {
@@ -314,12 +334,14 @@ function MyEvents() {
 function ProfilePage() {
   const navigate = useNavigate();
   const { me, canLogin, city } = useSession();
+  const canEditPage = useFeature('host_page');
   const { onBack, toast } = useShell();
   if (me === undefined) return <Spinner />;
   return (
     <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? null} city={city} toast={toast}
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
+      onEditPage={canEditPage ? () => void navigate({ to: '/my/page' }) : null}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
@@ -338,6 +360,18 @@ function SettingsPage() {
   return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
 }
 const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settings', component: SettingsPage });
+
+/** Настройка своей страницы — организатору, которому открыта возможность `host_page`; остальным адрес ведёт в профиль. */
+function PageEditPage() {
+  const navigate = useNavigate();
+  const { me } = useSession();
+  const allowed = useFeature('host_page');
+  const { onBack } = useShell();
+  if (me === undefined) return <Spinner />;
+  if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
+  return <PageEditScreen onBack={onBack} onSaved={() => void navigate({ to: '/my' })} />;
+}
+const pageEditRoute = createRoute({ getParentRoute: () => app, path: '/my/page', component: PageEditPage });
 
 /** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
@@ -383,7 +417,7 @@ const edit = createRoute({ getParentRoute: () => personal, path: '/events/$id/ed
 const editSection = createRoute({ getParentRoute: () => personal, path: '/events/$id/edit/$section', component: () => <EditPage {...editSection.useParams()} /> });
 
 export const router = createRouter({
-  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, personal.addChildren([people, create, event, edit, editSection])])]),
+  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, hostSlugRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, pageEditRoute, personal.addChildren([people, create, event, edit, editSection])])]),
   defaultNotFoundComponent: () => <Navigate to="/" replace />, // незнакомый адрес — на витрину
 });
 

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { HostItem, HostListItem, Practice } from '@yaswami/core';
-import { practiceSignupUrl } from '@yaswami/core';
+import { defaultHostPage, practiceSignupUrl } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { api } from '../api.ts';
 import { categoryIcon } from '../icons.ts';
@@ -68,7 +68,8 @@ export function useHost(id: string) {
     queryFn: () => api.getHost(id),
     placeholderData: () => {
       const listed = client.getQueriesData<HostListItem[]>({ queryKey: keys.allHosts }).flatMap(([, list]) => list ?? []).find((h) => h.id === id);
-      return listed && ({ ...listed, photos: [], events: [], products: [], feedback_entries: [] } satisfies HostItem);
+      // Оформление и адрес придут со страницей: до этого рисуем её как у всех.
+      return listed && ({ ...listed, photos: [], events: [], products: [], feedback_entries: [], slug: null, page: defaultHostPage() } satisfies HostItem);
     },
   });
   return { host: data ?? null, loaded: !!data && !isPlaceholderData, failed: error };

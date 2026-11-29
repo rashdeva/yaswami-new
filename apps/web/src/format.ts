@@ -79,6 +79,13 @@ export function dayLabel(wall: string): string {
   return key === localDate() ? 'Сегодня' : key === localDate(1) ? 'Завтра' : collectedDay(wall);
 }
 
+const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+/** «март 2026» из даты `YYYY-MM-DD`: когда об организаторе написали — день гостю не важен. */
+export function monthLabel(date: string): string {
+  const [year, month] = date.split('-');
+  return `${MONTHS[Number(month) - 1] ?? ''} ${year}`.trim();
+}
+
 /** «1 услуга», «3 услуги», «14 услуг». */
 export function servicesCount(n: number): string {
   const d = n % 10, h = n % 100;
