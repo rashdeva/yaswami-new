@@ -8,7 +8,7 @@ import type {
   TicketTypeCreateInput, TicketTypeUpdateInput, User, UserSelfUpdateInput, VisitInput,
 } from '@yaswami/core';
 import type { CollectedEvent } from '@yaswami/core';
-import { defaultHostPage, HostPage, hostPagePath, HostPageSlug, ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
+import { hostBadges, defaultHostPage, HostPage, hostPagePath, HostPageSlug, ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
 import { afterCommit } from './audit.ts';
 // Цикл с auth.ts безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { telegramIdOf } from './auth.ts';
@@ -611,7 +611,11 @@ export async function getHost(db: Db, id: string): Promise<HostItem> {
   const item = h && toHostListItem(h, (await practicesByHost(db, h.id)).get(h.id) ?? [], (await upcomingTopicsByHost(db, h.username)).get(h.username) ?? [], (await hostFeedbackSummaries(db, [h.id])).get(h.id), sold.length > 0, true);
   if (!item) throw new AppError('not_found', 404);
   const rows = await collectedWithCover(db).where(and(notStarted, published, eq(events.telegram_username, h!.username))).orderBy(asc(events.start_at));
-  return { ...item, photos: hostPhotos(h!), events: rows.map(toCollectedItem), products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id), slug: h!.slug, page: hostPageOf(h!) };
+  const [upcoming, page] = [rows.map(toCollectedItem), hostPageOf(h!)];
+  return {
+    ...item, photos: hostPhotos(h!), events: upcoming, products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id),
+    slug: h!.slug, page, badges: hostBadges({ confirmed: item.confirmed, practices: item.practices, events: upcoming, attended_count: item.feedback.attended_count, page }),
+  };
 }
 
 // --- Товары мастеров (Product в CONTEXT.md). Пишет их сборщик; здесь — что видит гость.

@@ -15,3 +15,4 @@ export * from './products.ts';
 export * from './start.ts';
 export * from './feedback.ts';
 export * from './host-pages.ts';
+export * from './host-badges.ts';

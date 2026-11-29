@@ -14,6 +14,7 @@ import { dayLabel, monthLabel, reputation } from '../format.ts';
 import { usePracticeSheet } from '../hooks/useHosts.ts';
 import { usePageLook } from '../hooks/usePageLook.ts';
 import { useTopics } from '../hooks/useTopics.ts';
+import { HostBadges } from '../components/HostBadges.tsx';
 import { HostFeedback } from './HostFeedback.tsx';
 
 interface Props {
@@ -138,6 +139,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, lead, events
 
       {host.summary && <div className="group"><div className="meta"><div className="text">{host.summary}</div></div></div>}
       {lead}
+      <HostBadges earned={host.badges} own={own} />
 
       {host.page.blocks.map((block, i) => <Fragment key={`${block.type}-${i}`}>{sections[block.type]?.(block as never) ?? null}</Fragment>)}
       {/* Свои отзывы мастеру нужны всегда: там его ссылка для клиентов и бонус, даже если блок он со страницы убрал. */}

@@ -594,6 +594,12 @@ test('страница Host: короткий адрес и документ и�
     assert.equal(saved.page_customized, true);
     assert.deepEqual([saved.page.tint_color, saved.page.blocks.map((b) => b.type), saved.page.blocks[3]], ['#f2b84b', ['facts', 'contact', 'practices', 'events', 'links'], { type: 'events', limit: 3 }]);
     assert.deepEqual((await view(host!.id)).page, saved.page, 'гость видит тот же документ');
+    // Значки выдаёт сервер: организатор вошёл сам — «Подтверждён»; три упоминания из разных источников — «О нём пишут».
+    assert.deepEqual((await view(host!.id)).badges, ['verified']);
+    const mentions = ['Дананг изнутри', 'Остров', 'Вьетнам полезное'].map((source_name, i) => ({ title: 'Отзыв', source_name, source_url: `https://t.me/c/${i}` }));
+    await patch(me, { page: { ...doc, blocks: [...doc.blocks, { type: 'mentions', mentions }] } });
+    assert.deepEqual((await view(host!.id)).badges, ['verified', 'press']);
+    await patch(me, { page: doc });
     assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page, saved.page);
 
     // Чего схема не пропускает: свободная вёрстка, факт без источника, не-https, второй блок событий.

@@ -707,3 +707,10 @@ h2.today { color: var(--btn); }
 .swatches { display: flex; gap: 10px; padding: 4px 16px 0; flex-wrap: wrap; }
 .swatches button { width: 44px; height: 44px; border-radius: 50%; border: .5px solid var(--line); background: var(--mat); cursor: pointer; font-weight: 600; }
 .swatches button[aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 2px; }
+/* Значки организатора: заработанные — в цвете, закрытые (их видит только он сам) — серые, с подсказкой. */
+.badges { display: flex; gap: 6px; margin: 12px 16px 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.badges li { flex: none; width: 76px; text-align: center; font-size: 12px; line-height: 1.2; }
+.badges img { display: block; width: 56px; height: 56px; margin: 0 auto 4px; }
+.badges li[data-off] img { filter: grayscale(1); opacity: .35; }
+.badges li[data-off] { color: var(--hint); }
+.badges small { display: block; margin-top: 2px; font-size: 11px; color: var(--hint); }

@@ -69,7 +69,7 @@ export function useHost(id: string) {
     placeholderData: () => {
       const listed = client.getQueriesData<HostListItem[]>({ queryKey: keys.allHosts }).flatMap(([, list]) => list ?? []).find((h) => h.id === id);
       // Оформление и адрес придут со страницей: до этого рисуем её как у всех.
-      return listed && ({ ...listed, photos: [], events: [], products: [], feedback_entries: [], slug: null, page: defaultHostPage() } satisfies HostItem);
+      return listed && ({ ...listed, photos: [], events: [], products: [], feedback_entries: [], slug: null, page: defaultHostPage(), badges: [] } satisfies HostItem);
     },
   });
   return { host: data ?? null, loaded: !!data && !isPlaceholderData, failed: error };
