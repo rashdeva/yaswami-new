@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import type { CollectedEventItem, Event, Notification, Practice, User } from '@yaswami/core';
-import { ADDRESS_MAX, collectedPath, collectedWhen, eventWhen, instagramOf, NAME_MAX, TOPIC_GUIDES } from '@yaswami/core';
+import { ADDRESS_MAX, collectedPath, collectedWhen, instagramOf, NAME_MAX, TOPIC_GUIDES } from '@yaswami/core';
 import { botChatIdOf } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { users } from './db/schema.ts';
@@ -120,7 +120,7 @@ export const templates = {
     title: items.length === 1 ? cut(items[0]!.title, NAME_MAX) : `Новых событий: ${items.length}`,
     rows: [
       ...items.slice(0, DIGEST_SHOWN).map((e): [string, string] =>
-        [TOPIC_GUIDES[e.topic ?? '']?.emoji ?? '✨', `${cut(e.title, DIGEST_TITLE)} · ${eventWhen(e)}`]),
+        [TOPIC_GUIDES[e.topic ?? '']?.emoji ?? '✨', `${cut(e.title, DIGEST_TITLE)} · ${collectedWhen(e.starts_at)}`]),
       ...(items.length > DIGEST_SHOWN ? [['…', `и ещё ${items.length - DIGEST_SHOWN} — в ленте`] as [string, string]] : []),
     ],
     buttons: [

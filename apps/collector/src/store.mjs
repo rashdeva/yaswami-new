@@ -2,7 +2,7 @@
 // запросы. Типы их не проверяют, поэтому каждый запрос прогоняет на настоящей базе apps/api/src/collector-store.test.ts:
 // переименовал колонку — упадёт тест, а не сборщик в проде. Новый запрос добавляй и туда.
 import postgres from 'postgres';
-import { collectedSlug, externalEventColumns, extractedOf, nextOccurrence, productTitleKey, recurrenceActive } from '@yaswami/core';
+import { collectedSlug, externalEventColumns, extractedOf, productTitleKey } from '@yaswami/core';
 
 /**
  * Событие из анонса живёт строкой `events` с `platform = 'external'` (ADR-0014): колонки названы как в Luma
@@ -10,13 +10,13 @@ import { collectedSlug, externalEventColumns, extractedOf, nextOccurrence, produ
  * делают externalEventColumns и extractedOf из ядра, те же, что в API.
  */
 const EVENT_COLUMNS = `e.name, e.description, e.start_at, e.end_at, e.timezone, e.time_tbd, e.place, e.geo_address_json, e.display_price, e.tags, e.url,
-  e.telegram_username, e.whatsapp_phone, e.instagram_username, e.topic, e.what_happens, e.for_whom, e.beginner_friendly, e.takeaway, e.recurrence`;
+  e.telegram_username, e.whatsapp_phone, e.instagram_username, e.topic, e.what_happens, e.for_whom, e.beginner_friendly, e.takeaway`;
 /** Строка события → то, что ждёт сборщик: поля анонса в `event`, остальное как есть. */
 const withEvent = ({ name, description, start_at, end_at, timezone, time_tbd, place, geo_address_json, display_price, tags, url, telegram_username,
-  whatsapp_phone, instagram_username, topic, what_happens, for_whom, beginner_friendly, takeaway, recurrence, ...rest }) => ({
+  whatsapp_phone, instagram_username, topic, what_happens, for_whom, beginner_friendly, takeaway, ...rest }) => ({
   ...rest, timezone,
   event: extractedOf({ name, description, start_at, end_at, timezone, time_tbd, place, geo_address_json, display_price, tags, url, telegram_username,
-    whatsapp_phone, instagram_username, topic, what_happens, for_whom, beginner_friendly, takeaway, recurrence }),
+    whatsapp_phone, instagram_username, topic, what_happens, for_whom, beginner_friendly, takeaway }),
 });
 
 /**
@@ -32,10 +32,7 @@ export function createStore(url) {
   /** Колонки события из формы анонса — для insert и update; jsonb отдаём как json, а не строкой. */
   const columns = (event) => {
     const c = externalEventColumns(event);
-    return {
-      ...c, tags: sql.json(c.tags), what_happens: sql.json(c.what_happens), geo_address_json: c.geo_address_json && sql.json(c.geo_address_json),
-      recurrence: c.recurrence && sql.json(c.recurrence),
-    };
+    return { ...c, tags: sql.json(c.tags), what_happens: sql.json(c.what_happens), geo_address_json: c.geo_address_json && sql.json(c.geo_address_json) };
   };
   return {
     /**
@@ -298,7 +295,7 @@ export function createStore(url) {
       const [row] = await sql`
         insert into events ${sql({
           id: collectedSlug(external_id), external_id, channel, city_id, kind: 'o', status: 'published', platform: 'external', visibility: 'public',
-          showcase_status: status, announcement: sql.json(announcement), ...columns(event), recurrence_seen_at: event.recurrence ? new Date() : null,
+          showcase_status: status, announcement: sql.json(announcement), ...columns(event),
           timezone: sql`(select timezone from cities where id = ${city_id})`,
         })}
         on conflict (external_id) do update set
@@ -307,33 +304,10 @@ export function createStore(url) {
           display_price = excluded.display_price, tags = excluded.tags, url = excluded.url,
           telegram_username = excluded.telegram_username, whatsapp_phone = excluded.whatsapp_phone, instagram_username = excluded.instagram_username,
           topic = excluded.topic, what_happens = excluded.what_happens, for_whom = excluded.for_whom,
-          beginner_friendly = excluded.beginner_friendly, takeaway = excluded.takeaway, recurrence = excluded.recurrence,
-          recurrence_seen_at = case when excluded.recurrence is not null then now() else events.recurrence_seen_at end, updated_at = now()
+          beginner_friendly = excluded.beginner_friendly, takeaway = excluded.takeaway, updated_at = now()
         where events.user_id is null ${loaded_at ? sql`and events.updated_at = ${loaded_at}::text::timestamptz` : sql``}
         returning updated_at::text as loaded_at`;
       return row?.loaded_at ?? null;
-    },
-    /**
-     * Анонс повторил расписание регулярного события или объявил одно из его проведений, но нового не сообщил:
-     * расписание живо — продлеваем (ADR-0015). Время правки не трогаем: это не правка события.
-     */
-    touchRecurrence: (external_id) => sql`update events set recurrence_seen_at = now() where external_id = ${external_id} and recurrence is not null`,
-    /**
-     * Регулярные события, чьё проведение прошло, — на следующее по расписанию (ADR-0015). Расписание устарело или
-     * кончилось — событие остаётся на прошедшей дате и уходит из афиши само. Возвращает, сколько сдвинули.
-     */
-    rollRecurring: async (now = new Date()) => {
-      const due = await sql`
-        select id, recurrence, recurrence_seen_at, timezone from events
-        where recurrence is not null and coalesce(end_at, start_at) < ${now}`;
-      let moved = 0;
-      for (const e of due) {
-        const next = recurrenceActive(e.recurrence, e.recurrence_seen_at, now, e.timezone) && nextOccurrence(e.recurrence, now, e.timezone);
-        if (!next) continue;
-        await sql`update events set start_at = ${next.start}, end_at = ${next.end}, time_tbd = false where id = ${e.id}`;
-        moved++;
-      }
-      return moved;
     },
     /**
      * Контакты предстоящих событий, по которым профиль ещё не собран. Только одобренные командой события: профиль даёт

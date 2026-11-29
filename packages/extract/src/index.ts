@@ -9,3 +9,4 @@ export * from './search.ts';
 export * from './topic.ts';
 export * from './product.ts';
 export * from './gemini.ts';
+export * from './recurrence.ts';

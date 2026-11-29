@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { CollectedMedia, Event, Feature, Guest, TicketType, User } from './schema.ts';
 export type { CollectedMedia };
 import type { HostFeedbackEntry, HostFeedbackSummary } from './feedback.ts';
-import { Event as EventSchema, Notification, Recurrence, RsvpInput, TicketType as TicketTypeSchema } from './schema.ts';
+import { Event as EventSchema, Notification, RsvpInput, TicketType as TicketTypeSchema } from './schema.ts';
 import { OTHER_TOPIC, isTopic } from './topics.ts';
 import type { ProductItem } from './products.ts';
 
@@ -141,8 +141,6 @@ export const CollectedEvent = z.object({
   for_whom: z.string().nullable().optional(),
   beginner_friendly: z.boolean().nullable().optional(), // null — в анонсе не сказано
   takeaway: z.string().nullable().optional(), // только обещание самого организатора
-  // Регулярное событие (ADR-0015): по каким дням и в какое время; starts_at — ближайшее проведение. В Luma такого нет.
-  recurrence: Recurrence.nullable().optional(),
 });
 export type CollectedEvent = z.infer<typeof CollectedEvent>;
 

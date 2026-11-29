@@ -8,7 +8,7 @@ import type {
   TicketTypeCreateInput, TicketTypeUpdateInput, User, UserSelfUpdateInput, VisitInput,
 } from '@yaswami/core';
 import type { CollectedEvent } from '@yaswami/core';
-import { ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, onNextOccurrence, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
+import { ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
 import { afterCommit } from './audit.ts';
 // Цикл с auth.ts безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { telegramIdOf } from './auth.ts';
@@ -468,16 +468,11 @@ export async function updateCollectedEvent(db: Db, slug: string, { status, city_
     if (!row) throw new AppError('not_found', 404);
     await assertCity(tx, city_id);
     const [city] = city_id ? await tx.select({ timezone: cities.timezone }).from(cities).where(eq(cities.id, city_id)) : [];
-    const timezone = city?.timezone ?? row.timezone;
-    const edited = { ...extractedOf(row), ...fields };
-    // Расписание поменяли, а дату нет — событие встаёт на ближайшее проведение нового расписания (ADR-0015).
-    const columns = externalEventColumns(fields.recurrence && fields.starts_at === undefined ? onNextOccurrence(edited, new Date(), timezone) : edited);
+    const columns = externalEventColumns({ ...extractedOf(row), ...fields });
     await tx.update(events).set({
       ...columns,
-      // Расписание, которое задала команда, подтверждено сейчас; убрали — событие снова разовое.
-      ...(fields.recurrence !== undefined ? { recurrence_seen_at: fields.recurrence ? new Date() : null } : {}),
       // Время не трогали — «время уточняется» остаётся как было: полночь у события организатора — это полночь.
-      ...(fields.starts_at === undefined && !fields.recurrence ? { time_tbd: row.time_tbd } : {}),
+      ...(fields.starts_at === undefined ? { time_tbd: row.time_tbd } : {}),
       updated_at: new Date(), rev: sql`${events.rev} + 1`,
       ...(status ? { showcase_status: status } : {}), ...(city_id ? { city_id, timezone: city!.timezone } : {}),
     }).where(eq(events.id, slug));

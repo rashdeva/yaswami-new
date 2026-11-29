@@ -2,7 +2,7 @@
 // и выходит в ленту; опубликованное можно снять или удалить. «По одному» — очередь ждущих решения с правкой полей.
 // «Все» — вместе с прошедшими; вкладки статусов — только предстоящие. Поиск и вкладка — в адресе.
 import type { AdminCollectedEvent, CollectedStatus } from '@yaswami/core';
-import { COLLECTED_STATUSES, eventWhen } from '@yaswami/core';
+import { COLLECTED_STATUSES, collectedWhen } from '@yaswami/core';
 import { Cover } from '@/components/Cover';
 import { CityBadge } from '@/components/City';
 import { EntityLink, SourceLink } from '@/components/EntityLink';
@@ -91,7 +91,7 @@ export function CatalogScreen({ status, query, onFilter, onKind }: Props) {
                         </ItemContent>
                       </Item>
                     </TableCell>
-                    <TableCell>{eventWhen(e)}</TableCell>
+                    <TableCell>{collectedWhen(e.starts_at)}</TableCell>
                     <TableCell><SourceLink channel={e.channel} href={e.source_url} /></TableCell>
                     <TableCell><CityBadge id={e.city_id} /></TableCell>
                     <TableCell><Badge variant={e.status === 'pending' ? 'default' : e.status === 'rejected' ? 'outline' : 'secondary'}>{COLLECTED_LABELS[e.status]}</Badge></TableCell>

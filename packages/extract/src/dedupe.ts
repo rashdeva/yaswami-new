@@ -1,8 +1,7 @@
 // Один и тот же анонс организаторы повторяют: расписание, отдельный пост, напоминание.
 // ponytail: эвристика по дню, времени, контакту и словам названия. Два разных события одного организатора
 // в одно и то же время она склеит; переформулированное название без контакта — пропустит.
-import type { CollectedEvent, Recurrence } from '@yaswami/core';
-import { weekdayOf } from '@yaswami/core';
+import type { CollectedEvent } from '@yaswami/core';
 
 type E = CollectedEvent;
 const day = (e: E) => e.starts_at.slice(0, 10);
@@ -16,18 +15,12 @@ function titleSimilarity(a: E, b: E) {
   return common / (x.size + y.size - common || 1);
 }
 
-/** Проведение `e` приходится на слот расписания: тот же день недели и то же время начала (ADR-0015). */
-export const fitsRecurrence = (e: E, r: Recurrence) => r.slots.some((s) => s.weekday === weekdayOf(day(e)) && s.start === time(e));
-
 export function isSameEvent(a: E, b: E): boolean {
-  const sameContact = !!contact(a) && contact(a) === contact(b);
-  // Регулярное событие стоит на ближайшей дате, а анонс может объявить любое его проведение — сверяем со слотами.
-  const series = (r: E, one: E) => !!r.recurrence && fitsRecurrence(one, r.recurrence);
-  if (series(a, b) || series(b, a)) return sameContact || titleSimilarity(a, b) >= 0.6;
   if (day(a) !== day(b)) return false;
   // 00:00 — «время не указано» (так просит промпт), с ним совпадает любое время этого дня.
   const sameTime = time(a) === time(b) || time(a) === '00:00' || time(b) === '00:00';
-  return sameTime && (sameContact || titleSimilarity(a, b) >= 0.6);
+  const sameContact = contact(a) && contact(a) === contact(b);
+  return sameTime && !!(sameContact || titleSimilarity(a, b) >= 0.6);
 }
 
 const likeWords = (e: E) => new Set(`${e.title} ${e.tags.join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
@@ -50,7 +43,10 @@ export function pairEvents<K extends { event: E }>(fresh: E[], known: K[], own: 
   const pairs: { i: number; j: number; score: number }[] = [];
   fresh.forEach((e, i) => known.forEach((k, j) => {
     const n = own(k);
-    if (n != null ? n === i : isSameEvent(k.event, e)) pairs.push({ i, j, score: n === i ? 2 : likeness(k.event, e) });
+    // Номер в публикации совпал — это то же событие, если и день тот же: регулярное занятие разворачивается от
+    // текущей даты (expandRecurring), и при повторном разборе под тем же номером может оказаться другая неделя.
+    const mine = n === i && day(k.event) === day(e);
+    if (n != null ? mine : isSameEvent(k.event, e)) pairs.push({ i, j, score: mine ? 2 : likeness(k.event, e) });
   }));
   pairs.sort((a, b) => b.score - a.score);
   const out: (K | undefined)[] = new Array(fresh.length).fill(undefined);
@@ -66,8 +62,5 @@ export function mergeEvents(known: E, fresh: E): E {
   for (const [k, v] of Object.entries(fresh)) if (empty(merged[k])) merged[k] = v;
   if (time(known) === '00:00' && time(fresh) !== '00:00') Object.assign(merged, { starts_at: fresh.starts_at, ends_at: fresh.ends_at });
   if (fresh.description.length > known.description.length) merged.description = fresh.description;
-  // Новое расписание заменяет старое: организатор поменял дни или время. Дата регулярного остаётся ближайшей (known).
-  if (fresh.recurrence) merged.recurrence = fresh.recurrence;
-  if (known.recurrence && !fresh.recurrence) Object.assign(merged, { starts_at: known.starts_at, ends_at: known.ends_at });
   return merged;
 }

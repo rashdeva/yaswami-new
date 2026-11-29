@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { AdminCollectedEvent, EventView, Practice } from './api.ts';
 import { cityId, dateTime, EventCreateInput, EventUpdateInput, PRACTICE_FORMATS, PRACTICE_STATUSES, SERVICE_CATEGORY_SLUGS, timeZone } from './api.ts';
 import type { Event, Guest, User } from './schema.ts';
-import { City, Feature, Recurrence, RsvpStatus, User as UserSchema } from './schema.ts';
+import { City, Feature, RsvpStatus, User as UserSchema } from './schema.ts';
 import type { TopicItem } from './topics.ts';
 import { DIRECTIONS, DIRECTION_SLUGS, OTHER_TOPIC, isTopic } from './topics.ts';
 
@@ -98,9 +98,6 @@ export const CollectedUpdateInput = z
     for_whom: text(300).nullable(),
     beginner_friendly: z.boolean().nullable(),
     takeaway: text(300).nullable(),
-    recurrence: Recurrence.nullable().describe(
-      'Weekly schedule of a recurring event (ADR-0015): slots by weekday (mo…su) with local start/end time "HH:MM", optional last day `until` (YYYY-MM-DD). '
-      + 'The event then moves to its next occurrence by itself. null makes it a one-off event again.'),
     city_id: cityId,
     status: z.enum(['approved', 'rejected']).describe('approved: processed and published; rejected: hidden everywhere'),
   })

@@ -13,7 +13,7 @@ import { createSender } from './sender.mjs';
 import { fetchLeads } from './lead.mjs';
 import { resolveAuthor, saveOffers } from './offers.mjs';
 import { pickProducts, saveProducts, uploadFirstPhoto } from './products.mjs';
-import { collectedCoverKey, onNextOccurrence, PRODUCT_TTL_DAYS, sameExtracted } from '@yaswami/core';
+import { collectedCoverKey, PRODUCT_TTL_DAYS, sameExtracted } from '@yaswami/core';
 import { searchChannels, TOPICS } from './find-sources.mjs';
 import { cityMatcher } from './city.mjs';
 import { candidatesFrom, cityHashtags, createInstagram, download, mediaOf, toAnnouncement as fromInstagram, toJpeg, toStats as instagramStats } from './instagram.mjs';
@@ -355,8 +355,8 @@ async function pollChannel(source, known, trusted) {
  */
 async function saveEvents(source, announcement, photos, upload, known, trusted, cover = null) {
   const { channel, host_username, city_id, city, timezone } = source;
-  const events = (await extractFor({ city, timezone })({ ...announcement, host_username, images: photos.slice(0, 1).map((p) => p.data) }))
-    .map((e) => onNextOccurrence(e, new Date(), timezone)); // регулярное — на ближайшее проведение, а не от даты публикации // ИИ — только первое фото: афиша обычно первая, остальные стоят токенов зря
+  // Регулярное занятие ИИ уже развернул в отдельные события на ближайшие недели (ADR-0015).
+  const events = await extractFor({ city, timezone })({ ...announcement, host_username, images: photos.slice(0, 1).map((p) => p.data) }); // ИИ — только первое фото: афиша обычно первая, остальные стоят токенов зря
   await sleep(llmPauseMs); // бесплатный уровень Gemini считает запросы в минуту
   // Считаем только состоявшийся разбор: сбой ИИ (квота, перегрузка) бросает выше и источник не штрафует.
   if (await store.countParse(channel, events.length > 0, SOURCE_EMPTY_PARSES)) {
@@ -377,8 +377,6 @@ async function saveEvents(source, announcement, photos, upload, known, trusted, 
   for (const [i, event] of events.entries()) {
     if (new Date(event.ends_at ?? event.starts_at) < Date.now()) continue; // уже прошло
     const same = sames[i];
-    // Анонс регулярного события продлевает его расписание, даже если ничего не добавил (ADR-0015).
-    if (same?.event.recurrence) await store.touchRecurrence(same.external_id);
     // Канал организатора в источники попал сам, без решения команды: событие, которое она уже проверила, он не меняет.
     const decided = same && same.status !== 'pending';
     if (decided && host_username) continue;
@@ -386,11 +384,9 @@ async function saveEvents(source, announcement, photos, upload, known, trusted, 
     if (!same && !event.telegram_username && !event.whatsapp_phone && !event.instagram_username) continue;
     // Проверенному событию анонс из общего источника дописывает сведения, но не контакт для записи: иначе чужой пост
     // с похожим названием увёл бы «Записаться» к своему автору.
-    const glued = !same ? event : decided
+    const merged = !same ? event : decided
       ? { ...mergeEvents(same.event, event), telegram_username: same.event.telegram_username, whatsapp_phone: same.event.whatsapp_phone, instagram_username: same.event.instagram_username ?? null, url: same.event.url }
       : mergeEvents(same.event, event);
-    // Разовое событие стало регулярным или расписание сменилось — дата по новому расписанию.
-    const merged = glued.recurrence ? onNextOccurrence(glued, new Date(), timezone) : glued;
     if (same && sameExtracted(merged, same.event)) continue; // повтор без новых сведений
     // Дубль дополняет запись первого анонса, а не создаёт вторую.
     const external_id = same?.external_id ?? `${prefix}${i}`;
@@ -510,8 +506,6 @@ do {
   await backfillTopics({ store, extract, pause: () => sleep(llmPauseMs) }).catch((e) => console.error('дозаполнение:', e.message));
   await classifyPractices({ store, classifyPractice, limit: Number(env.PRACTICES_PER_PASS ?? 20), pause: () => sleep(llmPauseMs) })
     .catch((e) => console.error('разбор услуг:', e.message));
-  const rolled = await store.rollRecurring().catch((e) => console.error('регулярные события:', e.message));
-  if (rolled) console.log(`регулярных событий на следующую дату: ${rolled}`);
   const adopted = await store.adoptHostChannels(ADOPT_PER_PASS).catch((e) => console.error('источники:', e.message));
   if (adopted?.length) console.log(`новые источники от организаторов: ${adopted.map((c) => `@${c}`).join(', ')}`);
   const adoptedIg = instagram ? await store.adoptHostInstagram(ADOPT_PER_PASS).catch((e) => console.error('Instagram организаторов:', e.message)) : null;
