@@ -765,7 +765,7 @@ export const featuresOf = (actor: Pick<User, 'features'>): Feature[] =>
   Feature.options.filter((f) => settings.featuresOn.includes(f) || actor.features.includes(f));
 
 /** Отказ, если возможность человеку не открыта. Единственное место, где это решается: REST, MCP и бот идут через сервис. */
-function assertFeature(actor: User, feature: Feature) {
+export function assertFeature(actor: User, feature: Feature) {
   if (!featuresOf(actor).includes(feature)) throw new AppError('feature_off', 403);
 }
 

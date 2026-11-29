@@ -119,6 +119,21 @@ export function pickFromChat(chat, messages, { searches = [] } = {}) {
 }
 
 /**
+ * Сообщения чата за последние `days` дней, старые первыми, не больше `limit` — для разового поиска людей (main.mjs,
+ * runQueuedSearches). FLOOD_WAIT больше floodSleepThreshold бросается: поиск повторят в следующий проход.
+ */
+export async function fetchHistory(client, chat, days, limit = 3000) {
+  if (!client.connected) await client.connect();
+  const since = Date.now() / 1000 - days * 86400;
+  const messages = [];
+  for await (const m of client.iterMessages(/^-?\d+$/.test(chat) ? Number(chat) : chat, { limit, waitTime: 1 })) {
+    if (m.date < since) break;
+    messages.push(m);
+  }
+  return messages.reverse();
+}
+
+/**
  * Новые сообщения чата после `afterNumber`: номер последнего, сколько их прочитано и найденное в них (pickFromChat).
  */
 export async function fetchLeads(client, chat, afterNumber, options) {

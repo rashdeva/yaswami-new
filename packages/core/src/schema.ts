@@ -44,6 +44,7 @@ const httpUrl = z.url({ protocol: /^https?$/ }); // только http(s): ссы
  */
 export const Feature = z.enum([
   'event_create', // создавать события Ясвами: приложение, бот, агенты
+  'people_search', // разовый поиск людей в чатах города (host_searches_run); сколько раз — HOST_SEARCH_RUNS
 ]);
 export type Feature = z.infer<typeof Feature>;
 

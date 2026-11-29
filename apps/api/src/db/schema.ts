@@ -409,7 +409,7 @@ export const hostSearches = pgTable(
     keywords: text().array(), // null — сборщик ещё не вывел; сбрасывается при смене query
     created_at: at('created_at').notNull().defaultNow(),
   },
-  (t) => [index('host_searches_host_idx').on(t.host_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused')`)],
+  (t) => [index('host_searches_host_idx').on(t.host_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused', 'queued', 'done')`)],
 );
 
 // Находка по Запросу: сообщение из чата, подошедшее по мнению ИИ. Пишет сборщик (store.mjs, saveSearchMatch).

@@ -14,7 +14,7 @@ import type { CollectedEvent, CollectedMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { createDb } from './db/client.ts';
-import { adminActions, collectorCursors, contacts, conversations, guests, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
+import { adminActions, collectorCursors, contacts, conversations, guests, hostSearches, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
 import { afterCommit, audited } from './audit.ts';
 import { AppError, updateEvent } from './services.ts';
 import { notify } from './notifications.ts';
@@ -292,7 +292,7 @@ test('MCP: список инструментов, создание событи�
   assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), [
     'cities_list', 'collected_events_claim', 'collected_events_get', 'collected_events_list', 'collected_events_signup', 'contacts_list',
     'events_create', 'events_get', 'events_list', 'events_rsvp', 'events_ticket_types_create', 'events_ticket_types_delete',
-    'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_update',
+    'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_run', 'host_searches_update',
     'hosts_get', 'hosts_get_self', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
   ]);
   const create = tools.find((t: { name: string }) => t.name === 'events_create');
@@ -3381,6 +3381,48 @@ test('Запросы организатора: предложения по Pract
   assert.equal(((await (await call(masha, 'GET', '/host-searches/matches')).json()) as HostSearchMatchList).entries.length, 0);
 });
 
+test('разовый поиск людей: только с возможностью people_search, не больше HOST_SEARCH_RUNS раз, ни включить, ни удалить', async () => {
+  await insertHosts([{ telegram_id: 9111, username: 'anton_vocal', name: 'Антон' }]);
+  const anton = tma(9111, 'Антон');
+  await call(anton, 'GET', '/me'); // входит — профиль организатора становится подтверждённым
+  const list = async () => (await (await call(anton, 'GET', '/host-searches')).json()) as HostSearchList;
+  const [features, runs] = [settings.featuresOn, settings.hostSearchRuns];
+  try {
+    // Возможность по умолчанию выключена: поиска нет, и сервер это держит сам.
+    settings.featuresOn = ['event_create'];
+    assert.equal((await list()).runs_left, 0);
+    const off = await call(anton, 'POST', '/host-searches/run', { query: 'хотят научиться петь' });
+    assert.deepEqual([off.status, await off.json()], [403, { error: 'feature_off' }]);
+
+    settings.featuresOn = ['event_create', 'people_search'];
+    settings.hostSearchRuns = 1;
+    assert.equal((await list()).runs_left, 1);
+    const ran = await call(anton, 'POST', '/host-searches/run', { query: 'хотят научиться петь' });
+    const search = (await ran.json()) as HostSearch;
+    assert.deepEqual([ran.status, search.query, search.status, search.keywords], [201, 'хотят научиться петь', 'queued', null], 'ждёт сборщика');
+    assert.equal((await list()).runs_left, 0);
+    const again = await call(anton, 'POST', '/host-searches/run', { query: 'ищут уроки вокала' });
+    assert.deepEqual([again.status, await again.json()], [429, { error: 'runs_limit' }]);
+
+    // Разовый поиск не включить постоянным и не удалить, чтобы запустить новый.
+    assert.deepEqual(await (await call(anton, 'PATCH', `/host-searches/${search.id}`, { status: 'active' })).json(), { error: 'search_once' });
+    assert.equal((await call(anton, 'DELETE', `/host-searches/${search.id}`)).status, 409);
+    // Сборщик отработал — поиск всё равно считается в лимит.
+    await db.update(hostSearches).set({ status: 'done' }).where(eq(hostSearches.id, search.id));
+    assert.equal((await list()).runs_left, 0);
+    // Лимит подняли — можно ещё раз.
+    settings.hostSearchRuns = 2;
+    assert.equal((await list()).runs_left, 1);
+    assert.equal((await call(anton, 'POST', '/host-searches/run', { query: 'ищут уроки вокала' })).status, 201);
+
+    // Не организатор — отказ, даже с возможностью; пустой запрос — ошибка входа.
+    assert.equal((await call(tma(9112, 'Гость'), 'POST', '/host-searches/run', { query: 'хотят петь' })).status, 403);
+    assert.equal((await call(anton, 'POST', '/host-searches/run', { query: 'а' })).status, 400);
+  } finally {
+    [settings.featuresOn, settings.hostSearchRuns] = [features, runs];
+  }
+});
+
 test('парность: у каждого инструмента MCP есть маршрут REST и наоборот', async () => {
   const PAIRS: Record<string, string> = {
     collected_events_list: 'GET /collected-events',
@@ -3407,6 +3449,7 @@ test('парность: у каждого инструмента MCP есть м
     practices_create: 'POST /practices',
     host_searches_list: 'GET /host-searches',
     host_searches_create: 'POST /host-searches',
+    host_searches_run: 'POST /host-searches/run',
     host_searches_update: 'PATCH /host-searches/:id',
     host_searches_delete: 'DELETE /host-searches/:id',
     host_searches_matches_list: 'GET /host-searches/matches',

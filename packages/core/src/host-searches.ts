@@ -2,8 +2,12 @@
 // описывает, каких людей ищет, сборщик находит подходящие сообщения в больших чатах, организатор пишет им сам.
 import * as z from 'zod';
 
-/** suggested — предложили мы (по его Practice), не ищется, пока он не включит; active — ищется; paused — выключен. */
-export const HOST_SEARCH_STATUSES = ['suggested', 'active', 'paused'] as const;
+/**
+ * Постоянный Запрос: suggested — предложили мы (по его Practice), не ищется, пока он не включит; active — ищется в новых
+ * сообщениях; paused — выключен. Разовый поиск (host_searches_run): queued — ждёт прохода сборщика по истории чатов
+ * города; done — проход сделан, Находки записаны, дальше не ищется.
+ */
+export const HOST_SEARCH_STATUSES = ['suggested', 'active', 'paused', 'queued', 'done'] as const;
 export type HostSearchStatus = (typeof HOST_SEARCH_STATUSES)[number];
 
 export interface HostSearch {
@@ -42,8 +46,14 @@ export const HostSearchUpdateInput = z.object({
 });
 export type HostSearchUpdateInput = z.infer<typeof HostSearchUpdateInput>;
 
+/** Разовый поиск: кого ищем, словами. Сборщик один раз просмотрит историю чатов города и запишет Находки. */
+export const HostSearchRunInput = z.object({ query });
+export type HostSearchRunInput = z.infer<typeof HostSearchRunInput>;
+
 export interface HostSearchList {
   entries: HostSearch[];
+  /** Сколько разовых поисков ещё можно запустить; 0 — лимит исчерпан или возможность people_search не открыта. */
+  runs_left: number;
 }
 
 export const HostSearchMatchListInput = z.object({

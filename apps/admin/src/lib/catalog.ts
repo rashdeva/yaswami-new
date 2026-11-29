@@ -62,7 +62,7 @@ export const COLLECTED_LABELS: Record<CollectedStatus, string> = {
 export const EVENT_STATUS_LABELS = { draft: 'Черновик', published: 'Опубликовано', cancelled: 'Отменено' } as const;
 
 /** Возможности, которые команда включает человеку лично. */
-export const FEATURE_LABELS: Record<Feature, string> = { event_create: 'Создавать события (организатор)' };
+export const FEATURE_LABELS: Record<Feature, string> = { event_create: 'Создавать события (организатор)', people_search: 'Разовый поиск людей в чатах города' };
 
 export const APPROVAL_LABELS: Record<Guest['approval_status'], string> = { approved: 'Пойдёт', maybe: 'Думает', declined: 'Не пойдёт', waitlist: 'Лист ожидания', pending_approval: 'Записался, ждёт организатора' };
 

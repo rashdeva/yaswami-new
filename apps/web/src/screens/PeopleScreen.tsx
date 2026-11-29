@@ -1,15 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import type { HostSearch, HostSearchMatch, Wire } from '@yaswami/core';
-import { HostSearchCreateInput } from '@yaswami/core';
+import { HostSearchRunInput } from '@yaswami/core';
 import { useViewed } from '../hooks/useViewed.ts';
 
 interface Props {
   searches: Wire<HostSearch>[];
   matches: Wire<HostSearchMatch>[];
-  onCreate: (query: string) => Promise<unknown>;
-  onActive: (id: string, active: boolean) => Promise<unknown>;
-  onRemove: (id: string) => Promise<unknown>;
+  /** Сколько разовых поисков ещё можно запустить. */
+  runsLeft: number;
+  onRun: (query: string) => Promise<unknown>;
   onContact: (match: Wire<HostSearchMatch>) => void;
   toast: (text: string) => void;
 }
@@ -19,51 +19,78 @@ const ago = (iso: string) => {
   return hours < 1 ? 'только что' : hours < 24 ? `${hours} ч назад` : `${Math.round(hours / 24)} дн. назад`;
 };
 
-/** Поиск людей для организатора: что он ищет в чатах города и кто нашёлся. Пишет людям он сам. */
-export function PeopleScreen({ searches, matches, onCreate, onActive, onRemove, onContact, toast }: Props) {
+const STATUS: Partial<Record<HostSearch['status'], string>> = {
+  queued: 'ищем — обычно до получаса',
+  done: 'готово',
+  active: 'ищем в новых сообщениях',
+  paused: 'выключен',
+};
+
+/**
+ * Разовый поиск людей: организатор пишет, кого ищет, сборщик один раз просматривает историю чатов города и показывает
+ * тех, кто спрашивал. Пишет им он сам. Предложенные по его услугам запросы — подсказки для поля.
+ */
+export function PeopleScreen({ searches, matches, runsLeft, onRun, onContact, toast }: Props) {
   useViewed('host_searches_viewed');
-  const { register, handleSubmit, reset, formState: { isValid, isSubmitting } } = useForm({ resolver: zodResolver(HostSearchCreateInput), mode: 'onChange', defaultValues: { query: '' } });
-  const fail = (e: unknown) => toast((e as Error).message);
-  const add = handleSubmit(async ({ query }) => {
+  const { register, handleSubmit, reset, setValue, formState: { isValid, isSubmitting } } = useForm({ resolver: zodResolver(HostSearchRunInput), mode: 'onChange', defaultValues: { query: '' } });
+  const run = handleSubmit(async ({ query }) => {
     try {
-      await onCreate(query);
+      await onRun(query);
       reset();
     } catch (e) {
-      fail(e);
+      toast((e as Error).message);
     }
   });
   const queryOf = new Map(searches.map((s) => [s.id, s.query]));
+  const hints = searches.filter((s) => s.status === 'suggested');
+  const started = searches.filter((s) => s.status !== 'suggested');
+  const searching = started.some((s) => s.status === 'queued');
 
   return (
     <>
       <div className="top">
         <h1>Поиск людей</h1>
-        <p>Опишите, кого ищете, — мы следим за большими чатами города и покажем тех, кто спрашивает о вашем. Написать им можно в один тап.</p>
+        <p>Напишите, кого ищете, — мы просмотрим большие чаты города за последние две недели и покажем тех, кто спрашивал о вашем. Написать им можно в одно нажатие.</p>
       </div>
 
-      <h2>Что ищем</h2>
-      <form className="group" onSubmit={add} noValidate>
-        {searches.map((s) => (
-          <div key={s.id} className="item claim">
-            <div>
-              <b>{s.query}</b>
-              <small>{s.status === 'active' ? 'ищем' : s.status === 'suggested' ? 'предлагаем — включите, если подходит' : 'выключен'}</small>
+      {runsLeft > 0 ? (
+        <>
+          <form className="group" onSubmit={run} noValidate>
+            <div className="row">
+              <input aria-label="Кого ищете" placeholder="Например: хотят научиться петь" maxLength={300} {...register('query')} />
+              <button className="chip" type="submit" disabled={!isValid || isSubmitting}>Найти</button>
             </div>
-            <button type="button" className="chip" aria-pressed={s.status === 'active'} onClick={() => onActive(s.id, s.status !== 'active').catch(fail)}>
-              {s.status === 'active' ? 'Пауза' : 'Искать'}
-            </button>
-            <button type="button" className="chip" aria-label={`Удалить «${s.query}»`} onClick={() => onRemove(s.id).catch(fail)}>✕</button>
+          </form>
+          {hints.length > 0 && (
+            <div className="chips" style={{ marginTop: 10 }}>
+              {hints.map((h) => <button key={h.id} type="button" className="chip" onClick={() => setValue('query', h.query, { shouldValidate: true })}>{h.query}</button>)}
+            </div>
+          )}
+          <p className="note">{runsLeft === 1 ? 'Поиск можно запустить один раз.' : `Осталось поисков: ${runsLeft}.`}</p>
+        </>
+      ) : (
+        <p className="note">Вы уже запустили поиск. Скоро искать можно будет чаще.</p>
+      )}
+
+      {started.length > 0 && (
+        <>
+          <h2>Что искали</h2>
+          <div className="group">
+            {started.map((s) => (
+              <div key={s.id} className="item claim">
+                <div>
+                  <b>{s.query}</b>
+                  <small>{STATUS[s.status]}</small>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-        <div className="row">
-          <input aria-label="Кого ищем" placeholder="Например: ищут массаж, болит спина" maxLength={300} {...register('query')} />
-          <button className="chip" type="submit" disabled={!isValid || isSubmitting}>Добавить</button>
-        </div>
-      </form>
+        </>
+      )}
 
       <h2>Нашлись</h2>
       {matches.length === 0 ? (
-        <p className="note">Пока никого. Новые сообщения в чатах проверяем каждые 15 минут.</p>
+        <p className="note">{searching ? 'Ищем — список появится здесь сам.' : started.length ? 'В чатах за две недели никто об этом не спрашивал.' : 'Здесь появятся люди, когда запустите поиск.'}</p>
       ) : (
         <div className="group">
           {matches.map((m) => (

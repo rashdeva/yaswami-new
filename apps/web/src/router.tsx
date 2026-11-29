@@ -291,6 +291,7 @@ function MyEvents() {
   const { events, collected: seen, total, failed } = useMyEvents();
   const { onKind } = useShell();
   const { me } = useSession();
+  const canSearchPeople = useFeature('people_search');
   // Аудитория есть у того, кто ведёт события или услуги: у остальных запрос не делаем.
   const audience = useContacts(!!me?.host_id || (events ?? []).some((e) => e.is_host));
   if (failed) return <Failed error={failed} />;
@@ -304,7 +305,7 @@ function MyEvents() {
       onOpen={(id) => void navigate({ to: '/events/$id', params: { id } })}
       onOpenCollected={(item) => void navigate({ to: '/e/$id', params: { id: item.id } })}
       onNew={() => void navigate({ to: '/add' })}
-      onPeople={me?.host_id ? () => void navigate({ to: '/people' }) : null}
+      onPeople={me?.host_id && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
       onKind={onKind}
     />
   );
@@ -343,11 +344,12 @@ const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settin
 function PeoplePage() {
   const { me } = useSession();
   const { toast } = useShell();
-  const { searches, matches, failed, create, setActive, remove } = useHostSearches();
-  if (!me?.host_id) return <Navigate to="/my" replace />;
+  const allowed = useFeature('people_search');
+  const { searches, matches, runsLeft, failed, run } = useHostSearches();
+  if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
   if (failed) return <Failed error={failed} />;
   if (!searches || !matches) return <Spinner />;
-  return <PeopleScreen searches={searches} matches={matches} onCreate={create} onActive={setActive} onRemove={remove} onContact={contactMatch} toast={toast} />;
+  return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} onRun={run} onContact={contactMatch} toast={toast} />;
 }
 const people = createRoute({ getParentRoute: () => personal, path: '/people', component: PeoplePage });
 

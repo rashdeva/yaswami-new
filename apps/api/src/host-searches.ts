@@ -1,10 +1,11 @@
 // Запросы организатора и Находки по ним (CONTEXT.md). Ищет сборщик (apps/collector, lead.mjs и search.ts в extract):
 // здесь только то, что делает сам организатор. Писать найденным людям он будет сам — мы им не пишем.
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { HostSearch, HostSearchCreateInput, HostSearchList, HostSearchMatchList, HostSearchMatchListInput, HostSearchUpdateInput, User } from '@yaswami/core';
+import type { HostSearch, HostSearchCreateInput, HostSearchList, HostSearchMatchList, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, User } from '@yaswami/core';
 import type { Db } from './db/client.ts';
 import { hostSearches, hostSearchMatches, hosts, practices } from './db/schema.ts';
-import { AppError } from './services.ts';
+import { AppError, assertFeature, featuresOf } from './services.ts';
+import { settings } from './settings.ts';
 
 /** Профиль организатора, который человек подтвердил входом (auth.ts). Остальным Запросы недоступны. */
 async function ownHost(db: Db, actor: User): Promise<string> {
@@ -43,7 +44,30 @@ export async function listHostSearches(db: Db, actor: User): Promise<HostSearchL
       entries = await mine();
     }
   }
-  return { entries };
+  return { entries, runs_left: featuresOf(actor).includes('people_search') ? Math.max(0, settings.hostSearchRuns - entries.filter(isRun).length) : 0 };
+}
+
+/** Разовый поиск — тот, что запускали через host_searches_run: ждёт сборщика или уже отработан. */
+const RUN_STATUSES = ['queued', 'done'] as const;
+const isRun = (s: Pick<HostSearch, 'status'>) => (RUN_STATUSES as readonly string[]).includes(s.status);
+
+/**
+ * Разовый поиск людей: сборщик один раз просмотрит историю больших чатов города организатора и запишет Находки
+ * (apps/collector, runQueuedSearches). Открыт возможностью people_search; не больше settings.hostSearchRuns запусков на
+ * организатора — счёт по уже запущенным, поэтому удалить поиск, чтобы запустить новый, нельзя.
+ */
+export async function runHostSearch(db: Db, actor: User, input: HostSearchRunInput): Promise<HostSearch> {
+  assertFeature(actor, 'people_search');
+  const hostId = await ownHost(db, actor);
+  return db.transaction(async (tx) => {
+    // Строка организатора под замком: два одновременных запуска не проскочат лимит вдвоём.
+    await tx.select({ id: hosts.id }).from(hosts).where(eq(hosts.id, hostId)).for('update');
+    const [used] = await tx.select({ n: sql<number>`count(*)::int` }).from(hostSearches)
+      .where(and(eq(hostSearches.host_id, hostId), inArray(hostSearches.status, [...RUN_STATUSES])));
+    if ((used?.n ?? 0) >= settings.hostSearchRuns) throw new AppError('runs_limit', 429);
+    const [search] = await tx.insert(hostSearches).values({ host_id: hostId, query: input.query, status: 'queued' }).returning();
+    return search!;
+  });
 }
 
 /** Сколько Запросов может быть у одного организатора. В Luma такого нет. */
@@ -61,6 +85,8 @@ export async function createHostSearch(db: Db, actor: User, input: HostSearchCre
 /** Включить, выключить или переписать Запрос. Новый текст — сборщик заново выведет ключевые слова. */
 export async function updateHostSearch(db: Db, actor: User, id: string, input: HostSearchUpdateInput): Promise<HostSearch> {
   const search = await ownSearch(db, actor, id);
+  // Разовый поиск постоянным не становится: иначе лимит запусков обходился бы включением.
+  if (isRun(search)) throw new AppError('search_once', 409);
   const changed = input.query !== undefined && input.query !== search.query;
   const [updated] = await db.update(hostSearches)
     .set({ ...(input.status ? { status: input.status } : {}), ...(changed ? { query: input.query, keywords: null } : {}) })
@@ -68,9 +94,9 @@ export async function updateHostSearch(db: Db, actor: User, id: string, input: H
   return updated!;
 }
 
-/** Удалить Запрос вместе с его Находками. */
+/** Удалить Запрос вместе с его Находками. Разовый поиск не удаляется: он считается в лимит запусков. */
 export async function deleteHostSearch(db: Db, actor: User, id: string): Promise<void> {
-  await ownSearch(db, actor, id);
+  if (isRun(await ownSearch(db, actor, id))) throw new AppError('search_once', 409);
   await db.delete(hostSearches).where(eq(hostSearches.id, id));
 }
 

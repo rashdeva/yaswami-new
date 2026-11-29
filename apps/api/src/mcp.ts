@@ -5,7 +5,7 @@ import * as z from 'zod';
 import type { CollectedEventItem, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, AdminGuestUpdateInput, CityCreateInput, CityUpdateInput,
-  CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
+  CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
   TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
@@ -174,14 +174,19 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
     description: `Add an active search for the organizer: describe in plain words who they look for ("ищут массаж, болит спина"). Keywords are derived by the collector later. ${NOT_HOST}`,
   }, (a, me, db) => hs.createHostSearch(db, me, a));
 
+  tool('host_searches_run', {
+    title: 'Find people once', asUser: true, shape: HostSearchRunInput.shape,
+    description: `Search the city's big Telegram chats once, over the last two weeks, for people who asked about what the organizer offers: describe in plain words who they look for ("хотят научиться петь"). The collector does it within a pass (minutes) and stores matches (host_searches_matches_list); the search has status "queued" until then and "done" after, and never runs again. \`runs_left\` in host_searches_list — how many such searches are left. Errors: feature_off — not enabled for this person yet: the team enables it; runs_limit — no searches left. ${NOT_HOST}`,
+  }, (a, me, db) => hs.runHostSearch(db, me, a));
+
   tool('host_searches_update', {
     title: 'Update host search', asUser: true, shape: { host_search_id, ...HostSearchUpdateInput.shape },
-    description: `Turn a search on (active) or off (paused), or rewrite its query. ${NOT_HOST} not_found.`,
+    description: `Turn a search on (active) or off (paused), or rewrite its query. ${NOT_HOST} not_found, search_once — a one-time search (host_searches_run) cannot be changed.`,
   }, ({ host_search_id: id, ...input }, me, db) => hs.updateHostSearch(db, me, id, input));
 
   tool('host_searches_delete', {
     title: 'Delete host search', destructive: true, asUser: true, shape: { host_search_id },
-    description: `Delete a search together with its matches. ${NOT_HOST} not_found.`,
+    description: `Delete a search together with its matches. ${NOT_HOST} not_found, search_once — a one-time search (host_searches_run) stays: it counts towards the limit.`,
   }, async (a, me, db) => hs.deleteHostSearch(db, me, a.host_search_id));
 
   tool('host_searches_matches_list', {
