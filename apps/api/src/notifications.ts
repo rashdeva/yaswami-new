@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import type { CollectedEventItem, Event, Notification, Practice, User } from '@yaswami/core';
-import { ADDRESS_MAX, collectedPath, collectedWhen, instagramOf, NAME_MAX, TOPIC_GUIDES } from '@yaswami/core';
+import { ADDRESS_MAX, collectedPath, collectedWhen, instagramOf, NAME_MAX, peopleCount, TOPIC_GUIDES } from '@yaswami/core';
 import { botChatIdOf } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { users } from './db/schema.ts';
@@ -30,6 +30,9 @@ const WRITE_BUTTONS_MAX = 3;
 /** Ссылка на событие: мини-приложение в Telegram, а пока имя бота неизвестно — сайт. */
 export const eventUrl = (id: string) =>
   bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=${id}` : `${settings.publicUrl}/?startapp=${id}`;
+
+/** Экран «Поиск людей» в мини-приложении (startapp=people), а пока имя бота неизвестно — сайт. */
+export const peopleUrl = () => (bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=people` : `${settings.publicUrl}/people`);
 
 /** «пт, 14 ноября, 19:00» по часовому поясу события; без времени, если оно не указано (00:00). */
 function when(event: Pick<Event, 'start_at' | 'timezone'>): string {
@@ -137,6 +140,14 @@ export const templates = {
       buttons: [{ text: 'Все события', url: feedUrl() }],
     };
   },
+  /** Организатору: разовый поиск людей закончен. Первые сообщения — чтобы было видно, кого нашли, ещё в чате. */
+  people_found: ({ query, count, texts }: { query: string; count: number; texts: string[] }): Card => ({
+    emoji: '🔎', colors: ['#f97316', '#db2777'], label: count ? `Нашли ${peopleCount(count)}` : 'Поиск закончен', title: `«${cut(query, 60)}»`,
+    rows: count
+      ? texts.slice(0, FRESH_SHOWN).map((t): [string, string] => ['💬', cut(t, COMMENT_SHOWN)])
+      : [['🤷', 'За две недели в чатах города об этом никто не спрашивал']],
+    buttons: [{ text: count ? 'Посмотреть и написать' : 'Открыть поиск', url: peopleUrl() }],
+  }),
   /** Гостю: запись принята. */
   rsvp_confirmed: ({ event }: { event: Event }): Card => ({
     emoji: '✅', colors: ['#6366f1', '#a855f7'], label: 'Вы записаны', title: event.name,

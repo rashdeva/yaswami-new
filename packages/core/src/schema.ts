@@ -58,6 +58,7 @@ export const Notification = z.enum([
   'guest_registered', // организатору: новый гость
   'feedback_request', // гостю после события или через сутки после записи на услугу: как прошло
   'feedback_received', // организатору: сводка отзывов на событие или на его услуги
+  'people_found', // организатору: разовый поиск людей закончен, сколько нашлось
 ]);
 export type Notification = z.infer<typeof Notification>;
 

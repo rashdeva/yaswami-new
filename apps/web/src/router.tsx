@@ -53,6 +53,8 @@ const root = createRootRoute({
     if (++navigations > 1 || !startParam) return;
     const hostId = startHostId(startParam);
     if (hostId) throw redirect({ to: '/hosts/$id', params: { id: hostId }, replace: true });
+    // Из сообщения бота «Нашли N человек» (people_found) — сразу «Поиск людей».
+    if (startParam === 'people') throw redirect({ to: '/people', replace: true });
     throw startParam.startsWith('c_')
       ? redirect({ to: '/e/$id', params: { id: startParam.slice(2) }, replace: true })
       : redirect({ to: '/events/$id', params: { id: startParam }, replace: true });

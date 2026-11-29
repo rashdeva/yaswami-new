@@ -124,6 +124,7 @@ test('размер: код виджета ≤ 4096 байт после сжат�
     source_approved: templates.source_approved({ channel: `instagram:${'щ'.repeat(30)}` }),
     topic_digest: templates.topic_digest({ items: Array.from({ length: 50 }, () => ({ id: 'x'.repeat(32) + '-1234567890-12', title: 'Щ'.repeat(500), starts_at: item.starts_at, topic: 'психологические группы' })) }),
     feedback_request: templates.feedback_request({ event: big }),
+    people_found: templates.people_found({ query: 'Щ'.repeat(300), count: 100000, texts: Array.from({ length: 60 }, () => 'Щ'.repeat(1000)) }),
     feedback_received: templates.feedback_received({
       event: big, count: 100000, average: 4.25,
       fresh: Array.from({ length: 50 }, () => ({ first_name: 'Щ'.repeat(64), rating: 5, comment: 'Щ'.repeat(1000) })),

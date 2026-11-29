@@ -196,6 +196,18 @@ const SEARCH_HISTORY_DAYS = Number(env.SEARCH_HISTORY_DAYS ?? 14);
 // Сколько сообщений на один поиск проверяет ИИ — свежие первыми: слишком общие слова не должны съесть дневную квоту.
 const SEARCH_CANDIDATES_MAX = Number(env.SEARCH_CANDIDATES_MAX ?? 60);
 
+/**
+ * Аватарка автора Находки — маленькое превью Telegram (160px) в нашем бакете: экран показывает Находку как сообщение
+ * в чате. Нет бакета, фото скрыто или не скачалось — null, экран нарисует букву.
+ */
+async function avatarOf(sender) {
+  if (!bucket || !sender?.photo || sender.photo.className === 'UserProfilePhotoEmpty') return null;
+  const data = await userbot.downloadProfilePhoto(sender, { isBig: false }).catch(() => null);
+  if (!data?.length) return null;
+  const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+  return bucket.put(`people/${sender.id}-${hash}.jpg`, data, 'image/jpeg').catch(() => null);
+}
+
 async function runQueuedSearches(chats) {
   for (const search of await store.queuedSearches()) {
     if (!search.keywords) {
@@ -205,6 +217,7 @@ async function runQueuedSearches(chats) {
       await sleep(llmPauseMs);
     }
     const candidates = [];
+    const senders = new Map(); // автор → его объект Telegram: по нему качаем аватарку тем, кто подошёл
     let flood = false;
     for (const { chat } of chats.filter((c) => c.city_id === search.city_id)) {
       const messages = await fetchHistory(userbot, chat, SEARCH_HISTORY_DAYS).catch((e) => {
@@ -213,6 +226,7 @@ async function runQueuedSearches(chats) {
         return [];
       });
       if (flood) break;
+      for (const m of messages) if (m.sender) senders.set(Number(m.sender.id), m.sender);
       candidates.push(...pickSearchCandidates(chat, messages, [search], Date.now(), SEARCH_HISTORY_DAYS * 86_400_000));
       await sleep(2000);
     }
@@ -223,11 +237,14 @@ async function runQueuedSearches(chats) {
     let found = 0;
     for (const { searches: fit, ...message } of [...latest.values()].slice(0, SEARCH_CANDIDATES_MAX)) {
       const ids = await matcher.matching(message.text, fit).catch((e) => (console.error(`находки ${message.url}: ${e.message}`), []));
-      for (const search_id of ids) await store.saveSearchMatch({ search_id, ...message });
+      const photo_url = ids.length ? await avatarOf(senders.get(message.author.id)) : null;
+      for (const search_id of ids) await store.saveSearchMatch({ search_id, ...message, photo_url });
       found += ids.length ? 1 : 0;
       await sleep(llmPauseMs);
     }
     await store.searchDone(search.id);
+    // Организатору напишет API (бот); не достучались — поиск всё равно сделан, Находки на экране.
+    await toApi('host-search-done', { search_id: search.id }).catch((e) => console.error(`уведомление о поиске ${search.id}: ${e.message}`));
     console.log(`разовый поиск «${search.query}»: ${latest.size} кандидатов, ${found} подошли`);
   }
 }

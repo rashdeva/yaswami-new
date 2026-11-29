@@ -1,11 +1,12 @@
 // Запросы организатора и Находки по ним (CONTEXT.md). Ищет сборщик (apps/collector, lead.mjs и search.ts в extract):
 // здесь только то, что делает сам организатор. Писать найденным людям он будет сам — мы им не пишем.
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { HostSearch, HostSearchCreateInput, HostSearchList, HostSearchMatchList, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, User } from '@yaswami/core';
 import type { Db } from './db/client.ts';
 import { hostSearches, hostSearchMatches, hosts, practices } from './db/schema.ts';
 import { AppError, assertFeature, featuresOf } from './services.ts';
 import { settings } from './settings.ts';
+import { notify } from './notifications.ts';
 
 /** Профиль организатора, который человек подтвердил входом (auth.ts). Остальным Запросы недоступны. */
 async function ownHost(db: Db, actor: User): Promise<string> {
@@ -45,6 +46,22 @@ export async function listHostSearches(db: Db, actor: User): Promise<HostSearchL
     }
   }
   return { entries, runs_left: featuresOf(actor).includes('people_search') ? Math.max(0, settings.hostSearchRuns - entries.filter(isRun).length) : 0 };
+}
+
+/**
+ * Сборщик закончил разовый поиск: пишем организатору в бота, сколько нашлось, с первыми сообщениями. Повтор сигнала
+ * (сборщик перезапустился) второго сообщения не шлёт: отметка — notified_at.
+ */
+export async function finishHostSearch(db: Db, searchId: string): Promise<void> {
+  const [done] = await db.update(hostSearches).set({ notified_at: new Date() })
+    .where(and(eq(hostSearches.id, searchId), eq(hostSearches.status, 'done'), isNull(hostSearches.notified_at)))
+    .returning({ query: hostSearches.query, host_id: hostSearches.host_id });
+  if (!done) return;
+  const [host] = await db.select({ user_id: hosts.user_id }).from(hosts).where(eq(hosts.id, done.host_id));
+  if (host?.user_id == null) return;
+  const found = await db.select({ text: hostSearchMatches.text }).from(hostSearchMatches)
+    .where(eq(hostSearchMatches.search_id, searchId)).orderBy(desc(hostSearchMatches.sent_at));
+  await notify(db, host.user_id, 'people_found', { query: done.query, count: found.length, texts: found.map((f) => f.text) });
 }
 
 /** Разовый поиск — тот, что запускали через host_searches_run: ждёт сборщика или уже отработан. */

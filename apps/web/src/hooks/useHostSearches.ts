@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { matchReplyUrl } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { api } from '../api.ts';
 import { openExternal } from '../tg.ts';
@@ -35,8 +36,8 @@ export function useHostSearches() {
   };
 }
 
-/** Написать найденному человеку: в личку по username, а без него — к его сообщению в чате. */
-export function contactMatch(match: { author_username: string | null; url: string }) {
+/** Ответить найденному человеку: в личку по username с готовым черновиком, а без него — к его сообщению в чате. */
+export function contactMatch(match: { author_username: string | null; url: string; text: string }) {
   track('host_search_match_opened');
-  openExternal(match.author_username ? `https://t.me/${match.author_username}` : match.url);
+  openExternal(match.author_username ? matchReplyUrl(match.author_username, match.text) : match.url);
 }

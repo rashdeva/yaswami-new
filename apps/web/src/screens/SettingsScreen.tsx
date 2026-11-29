@@ -15,6 +15,7 @@ const NOTIFICATIONS: { kind: Notification; title: string; host?: boolean }[] = [
   { kind: 'feedback_request', title: 'Вопрос «как прошло» после события или услуги' },
   { kind: 'guest_registered', title: 'Новые гости на моих событиях', host: true },
   { kind: 'feedback_received', title: 'Отзывы на мои события и услуги', host: true },
+  { kind: 'people_found', title: 'Кого нашёл поиск людей', host: true },
 ];
 
 interface Props {
