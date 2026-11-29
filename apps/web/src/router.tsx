@@ -342,14 +342,14 @@ const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settin
 
 /** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
-  const { me } = useSession();
+  const { me, city } = useSession();
   const { toast } = useShell();
   const allowed = useFeature('people_search');
   const { searches, matches, runsLeft, failed, run } = useHostSearches();
   if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
   if (failed) return <Failed error={failed} />;
   if (!searches || !matches) return <Spinner />;
-  return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} onRun={run} onContact={contactMatch} toast={toast} />;
+  return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} city={city} onRun={run} onContact={contactMatch} toast={toast} />;
 }
 const people = createRoute({ getParentRoute: () => personal, path: '/people', component: PeoplePage });
 
