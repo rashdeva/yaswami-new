@@ -611,6 +611,15 @@ test('страница Host: короткий адрес и документ и�
     ]) assert.equal((await patch(me, { page: { blocks } })).status, 400, JSON.stringify(blocks));
     assert.deepEqual((await view(host!.id)).page, saved.page, 'отказ ничего не меняет');
 
+    // Предложения из разбора канала видит только сам организатор; на странице их нет, пока он их не добавил.
+    const found = { facts: [{ value: 'с 5 лет', label: 'на сцене', source_url: 'https://t.me/ayasverchkov' }], mentions: [{ title: 'Отзыв ученика', source_name: 'Дананг изнутри', source_url: 'https://t.me/ayasverchkov/20', quote: null, published_at: '2026-03-13' }] };
+    await db.update(hosts).set({ page_suggestions: found }).where(eq(hosts.id, host!.id));
+    assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page_suggestions, found);
+    assert.equal('page_suggestions' in (await view(host!.id)), false, 'гостю предложения не отдаём');
+    assert.deepEqual((await view(host!.id)).page, saved.page);
+    await db.update(hosts).set({ page_suggestions: { facts: 'мусор' } as never }).where(eq(hosts.id, host!.id));
+    assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page_suggestions, { facts: [], mentions: [] }, 'негодная запись сборщика — как будто не разбирали');
+
     // null возвращает страницу как у всех и отпускает адрес; не организатору — отказ.
     const reset = (await (await patch(me, { page: null, slug: null })).json()) as HostSelf;
     assert.deepEqual([reset.slug, reset.page, reset.page_customized, reset.url], [null, defaultHostPage(), false, `${settings.publicUrl}/hosts/${host!.id}`]);
@@ -2099,7 +2108,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, slug: null, page: defaultHostPage(), page_customized: false, url: (await page()).url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, slug: null, page: defaultHostPage(), page_customized: false, page_suggestions: { facts: [], mentions: [] }, url: (await page()).url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);

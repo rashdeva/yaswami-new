@@ -5,7 +5,7 @@ import type { HostPage, HostPageBlock, HostSelf } from '@yaswami/core';
 import { HOST_PAGE_FONTS, HOST_PAGE_SHAPES, HOST_PAGE_THEMES, HostPage as HostPageSchema, HostPageSlug } from '@yaswami/core';
 import { useHostSelf } from '../hooks/useHostFeedback.ts';
 import { usePageLook } from '../hooks/usePageLook.ts';
-import { addable, addBlock, BLOCK_HINTS, BLOCK_LABELS, FONT_LABELS, moveBlock, removeBlock, setBlock, SHAPE_LABELS, SLUG_ERRORS, THEME_LABELS, TINTS } from '../pageEdit.ts';
+import { addable, addBlock, addSuggested, suggested, BLOCK_HINTS, BLOCK_LABELS, FONT_LABELS, moveBlock, removeBlock, setBlock, SHAPE_LABELS, SLUG_ERRORS, THEME_LABELS, TINTS } from '../pageEdit.ts';
 
 interface Props {
   onBack: (() => void) | null;
@@ -93,6 +93,20 @@ function Editor({ self, saving, failed, onBack, onSave }: EditorProps) {
         </div>
       )}
 
+      {suggested(page, self.page_suggestions).length > 0 && (
+        <>
+          <h2>Нашли в вашем канале</h2>
+          <p className="note" style={{ marginTop: 0 }}>У каждого пункта есть ссылка на публикацию. На странице появится только то, что вы добавите.</p>
+          <div className="chips" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+            {suggested(page, self.page_suggestions).map((block) => (
+              <button key={block.type} type="button" className="chip" onClick={() => setPage(addSuggested(page, block))}>
+                + {BLOCK_LABELS[block.type]} · {block.type === 'facts' ? block.facts.length : block.type === 'mentions' ? block.mentions.length : ''}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
       {(error ?? failed?.message) && <p className="note" role="alert">{error ?? failed?.message}</p>}
       <div className="main"><div>
         <button className="cta" disabled={saving} onClick={submit}>{saving ? 'Сохраняем…' : 'Сохранить'}</button>
@@ -141,7 +155,28 @@ function BlockFields({ block, onChange }: { block: HostPageBlock; onChange: (blo
       </>
     );
   }
-  if (block.type === 'facts') return <p className="row list">{block.facts.map((f) => `${f.value} — ${f.label}`).join(' · ')}</p>;
-  if (block.type === 'mentions') return <p className="row list">{block.mentions.map((m) => m.source_name).join(' · ')}</p>;
+  // Факты и упоминания собраны из канала: править их текст нельзя (у каждого источник), убрать лишнее — можно.
+  if (block.type === 'facts') {
+    return <Found items={block.facts.map((f) => ({ key: f.label, text: `${f.value} — ${f.label}`, url: f.source_url }))}
+      onRemove={(i) => onChange({ ...block, facts: block.facts.filter((_, j) => j !== i) })} />;
+  }
+  if (block.type === 'mentions') {
+    return <Found items={block.mentions.map((m) => ({ key: m.source_url, text: m.quote ? `«${m.quote}» — ${m.source_name}` : `${m.title} — ${m.source_name}`, url: m.source_url }))}
+      onRemove={(i) => onChange({ ...block, mentions: block.mentions.filter((_, j) => j !== i) })} />;
+  }
   return null;
+}
+
+/** Найденное в канале: текст, ссылка на источник и «убрать». Последний пункт убирается вместе с блоком — крестиком блока. */
+function Found({ items, onRemove }: { items: { key: string; text: string; url: string }[]; onRemove: (index: number) => void }) {
+  return (
+    <>
+      {items.map((item, i) => (
+        <div key={item.key} className="row found">
+          <span className="grow">{item.text} <a href={item.url} target="_blank" rel="noreferrer">источник</a></span>
+          {items.length > 1 && <button type="button" aria-label={`Убрать: ${item.text}`} onClick={() => onRemove(i)}>✕</button>}
+        </div>
+      ))}
+    </>
+  );
 }

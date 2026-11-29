@@ -188,7 +188,13 @@ assert.deepEqual(refreshed['c/3#0'].media, [], 'удалённая публик�
 assert.equal('c/4#0' in refreshed, false, 'сбой ИИ — повторим в следующий проход');
 console.log('refresh ok');
 
-const { channelFromBio, contactFor, fetchChannelPhotos, pickThumb, syncHostPhotos } = await import('./host.mjs');
+const { channelFromBio, contactFor, fetchChannelPhotos, pickThumb, syncHostPhotos, toChannelPost } = await import('./host.mjs');
+// Публикация канала для разбора в предложения страницы: адрес, дата и «откуда переслано» — из самого сообщения.
+assert.deepEqual(toChannelPost('master', { id: 20, date: 1773360000, message: 'Пришёл к Антону с нуля', fwdFrom: {}, forward: { chat: { title: 'ДАНАНГ ИЗНУТРИ' } } }),
+  { url: 'https://t.me/master/20', date: '2026-03-13', text: 'Пришёл к Антону с нуля', forwarded_from: 'ДАНАНГ ИЗНУТРИ' });
+assert.equal(toChannelPost('master', { id: 21, date: 1773360000, message: 'Набираю учеников' }).forwarded_from, null, 'написал сам');
+assert.equal(toChannelPost('master', { id: 22, date: 1773360000, message: 'Спасибо!', fwdFrom: {}, forward: { sender: { firstName: 'Маша' } } }).forwarded_from, null, 'переслано от человека — не источник');
+assert.equal(toChannelPost('master', { id: 23, date: 1773360000, message: '' }), null, 'без текста разбирать нечего');
 const noContact = { telegram_username: null, whatsapp_phone: null };
 assert.equal(contactFor({ ...noContact, telegram_username: '@Anna' }, 'yoga_news', null), '@Anna');
 assert.equal(contactFor({ ...noContact, telegram_username: '@Yoga_News' }, 'yoga_news', null), null, 'канал-источник — не контакт');

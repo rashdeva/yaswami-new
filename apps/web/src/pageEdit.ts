@@ -1,5 +1,5 @@
 // Правка документа страницы Host (ADR-0015) без React: что как называется и как меняется список блоков.
-import type { HostPage, HostPageBlock, HostPageFont, HostPageShape, HostPageTheme } from '@yaswami/core';
+import type { HostPage, HostPageBlock, HostPageFont, HostPageShape, HostPageSuggestions, HostPageTheme } from '@yaswami/core';
 import { HOST_PAGE_BLOCKS_MAX } from '@yaswami/core';
 
 type BlockType = HostPageBlock['type'];
@@ -54,3 +54,20 @@ export const SLUG_ERRORS: Record<string, string> = {
   slug_format: 'Латинские буквы, цифры и дефис, от трёх знаков',
   slug_reserved: 'Это имя занято разделом сайта — выберите другое',
 };
+
+/**
+ * Что из найденного в канале ещё можно добавить на страницу: блок фактов и блок упоминаний — если такого блока на ней
+ * нет, а разбор что-то нашёл. Добавляется всё найденное разом; лишнее организатор убирает по одному.
+ */
+export function suggested(page: HostPage, found: HostPageSuggestions): HostPageBlock[] {
+  if (page.blocks.length >= HOST_PAGE_BLOCKS_MAX) return [];
+  const present = new Set(page.blocks.map((b) => b.type));
+  return [
+    ...(found.facts.length && !present.has('facts') ? [{ type: 'facts' as const, facts: found.facts }] : []),
+    ...(found.mentions.length && !present.has('mentions') ? [{ type: 'mentions' as const, mentions: found.mentions }] : []),
+  ];
+}
+
+/** Факты ставим первыми — под шапку, упоминания — в конец. */
+export const addSuggested = (page: HostPage, block: HostPageBlock): HostPage =>
+  ({ ...page, blocks: block.type === 'facts' ? [block, ...page.blocks] : [...page.blocks, block] });

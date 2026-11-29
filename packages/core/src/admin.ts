@@ -1,6 +1,6 @@
 // Операции команды над всем сервисом (`admin_*` в MCP, `/admin/*` в REST) и журнал этих действий: формы входа и ответа.
 import * as z from 'zod';
-import type { HostPage } from './host-pages.ts';
+import type { HostPage, HostPageSuggestions } from './host-pages.ts';
 import type { AdminCollectedEvent, EventView, Practice } from './api.ts';
 import { cityId, dateTime, EventCreateInput, EventUpdateInput, PRACTICE_FORMATS, PRACTICE_STATUSES, SERVICE_CATEGORY_SLUGS, timeZone } from './api.ts';
 import type { Event, Guest, User } from './schema.ts';
@@ -139,6 +139,7 @@ export interface Host {
   feedback_bonus: string | null; // что мастер обещает гостю за отзыв; пишет сам мастер (hosts_update_self), команда может убрать
   slug: string | null; // короткий адрес страницы: yaswami.com/<slug>; имя — как у календаря в Luma. null — не занят
   page: HostPage | null; // документ страницы (ADR-0015); null — организатор её не настраивал, рисуется defaultHostPage()
+  page_suggestions: HostPageSuggestions | null; // что разбор канала предлагает добавить на страницу; null — канал ещё не разбирали
   offer_url: string | null; // сообщение в чате, из которого сборщик взял мастера: по нему модератор сверяет Practice
   photos: { source: string; url: string }[]; // фото сообщества в бакете (ADR-0006), новые сверху; source — telegram:<канал>/<публикация>
   photos_checked_at: Date | null;

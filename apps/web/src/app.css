@@ -714,3 +714,6 @@ h2.today { color: var(--btn); }
 .badges li[data-off] img { filter: grayscale(1); opacity: .35; }
 .badges li[data-off] { color: var(--hint); }
 .badges small { display: block; margin-top: 2px; font-size: 11px; color: var(--hint); }
+.blk .row.found { padding: 10px 0 10px 18px; }
+.blk .row.found > .grow { font-weight: 400; font-size: 15px; }
+.blk .row.found a { color: var(--btn); font-size: 13px; white-space: nowrap; }

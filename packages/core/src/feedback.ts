@@ -2,6 +2,7 @@
 // только `feedback_email` — письмо с вопросом после события; ни ресурса отзывов, ни оценки организатора в API нет.
 // Имена — наши, в пару к отзывам на событие (`feedback` у события, `event_feedback`).
 import * as z from 'zod';
+import type { HostPageSuggestions } from './host-pages.ts';
 import { HostPage, HostPageSlug } from './host-pages.ts';
 
 /** Сколько оценок нужно, чтобы показать среднюю: одна оценка — это мнение одного человека, а не репутация. */
@@ -79,6 +80,7 @@ export interface HostSelf {
   slug: string | null; // короткий адрес страницы; null — не занят
   page: HostPage; // документ страницы; у ненастроенной — defaultHostPage()
   page_customized: boolean; // организатор менял страницу сам
+  page_suggestions: HostPageSuggestions; // факты и упоминания из его канала, которые можно добавить на страницу; пусто — нечего или канал не разбирали
   url: string; // адрес его страницы: короткий, если занят
 }
 

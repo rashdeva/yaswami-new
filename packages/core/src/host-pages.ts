@@ -77,6 +77,16 @@ export const HostPageMention = z.object({
 export type HostPageMention = z.infer<typeof HostPageMention>;
 
 /**
+ * Предложения для страницы из разбора канала организатора (packages/extract, page.ts): факты и упоминания с источниками.
+ * На страницу они попадают, только когда организатор сам их добавил: чужие слова и цифры о себе он подтверждает сам.
+ */
+export const HostPageSuggestions = z.object({
+  facts: z.array(HostPageFact).max(3),
+  mentions: z.array(HostPageMention).max(6),
+});
+export type HostPageSuggestions = z.infer<typeof HostPageSuggestions>;
+
+/**
  * Блок страницы. Два рода:
  *  - живые (`contact`, `events`, `practices`, `products`, `feedback`, `photos`) — в документе только настройки, данные
  *    берутся из каталога при показе, поэтому расписание и «осталось мест» не устаревают;

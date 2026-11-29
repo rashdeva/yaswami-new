@@ -7,7 +7,7 @@
 import { and, desc, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { AdminHostFeedback, HostFeedbackUpdateInput, HostSelf, HostSelfUpdateInput, MessageMedia, Practice, User } from '@yaswami/core';
-import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, hostPagePath, mediaExt } from '@yaswami/core';
+import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, hostPagePath, HostPageSuggestions, mediaExt } from '@yaswami/core';
 import { bucket } from './bucket.ts';
 import { telegramIdOf, userIdByTelegram } from './auth.ts';
 import type { Ctx } from './audit.ts';
@@ -226,9 +226,11 @@ async function ownHost(db: Db, actor: User) {
   return host;
 }
 
-const toHostSelf = (h: Pick<typeof hosts.$inferSelect, 'id' | 'feedback_bonus' | 'slug' | 'page'>): HostSelf => ({
+const toHostSelf = (h: Pick<typeof hosts.$inferSelect, 'id' | 'feedback_bonus' | 'slug' | 'page' | 'page_suggestions'>): HostSelf => ({
   host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
-  slug: h.slug, page: hostPageOf(h), page_customized: h.page != null, url: `${settings.publicUrl}${hostPagePath(h)}`,
+  slug: h.slug, page: hostPageOf(h), page_customized: h.page != null,
+  // Писал сборщик сырым SQL: читаем через схему, негодное — как будто не разбирали.
+  page_suggestions: HostPageSuggestions.safeParse(h.page_suggestions).data ?? { facts: [], mentions: [] }, url: `${settings.publicUrl}${hostPagePath(h)}`,
 });
 
 /** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */

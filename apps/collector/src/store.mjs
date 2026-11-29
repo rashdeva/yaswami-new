@@ -337,10 +337,11 @@ export function createStore(url) {
     }),
     /**
      * Профили, которые сборщик не смотрел дольше `days` дней (или ни разу: мастера из чатов, offers.mjs), кроме
-     * отклонённых. `has_summary` — сводку уже писали: повторно в ИИ не отправляем.
+     * отклонённых. `has_summary` — сводку уже писали: повторно в ИИ не отправляем. `has_page` — канал уже разбирали
+     * в предложения страницы (savePageSuggestions).
      */
     staleProfiles: (days, limit) => sql`
-      select username, telegram_id, summary is not null as has_summary from hosts
+      select username, telegram_id, summary is not null as has_summary, page_suggestions is not null as has_page from hosts
       where telegram_id is not null and status <> 'rejected'
         and (profiled_at is null or profiled_at < now() - make_interval(days => ${days}))
       order by profiled_at nulls first limit ${limit}`,
@@ -353,6 +354,11 @@ export function createStore(url) {
       where telegram_id = ${telegram_id}`,
     /** Профиль посмотрели, но обновить нечем (username теперь чужой или пропал): не спрашиваем снова до следующего срока. */
     profileChecked: (telegram_id) => sql`update hosts set profiled_at = now() where telegram_id = ${telegram_id}`,
+    /**
+     * Что разбор канала предлагает добавить на страницу организатора (ADR-0015): { facts, mentions }, пустые списки —
+     * тоже ответ («разбирали, нечего»). Саму страницу (`page`) сборщик не трогает: предложения добавляет организатор.
+     */
+    savePageSuggestions: (telegram_id, suggestions) => sql`update hosts set page_suggestions = ${sql.json(suggestions)} where telegram_id = ${telegram_id}`,
     /** Уже знаем, что этот человек ведёт (offers.mjs): объявление повторно в ИИ не отправляем. `who` — Telegram id или username. */
     hasPractices: async (who) => (await sql`
       select 1 from practices p join hosts h on h.id = p.host_id
