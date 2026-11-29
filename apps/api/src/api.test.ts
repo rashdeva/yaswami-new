@@ -172,7 +172,15 @@ test('событие создаётся с типом билета по умол
   const created = await newEvent(host);
   assert.equal(created.ticket_types.length, 1);
   assert.equal(created.host.first_name, 'Миша');
+  assert.equal(created.host.id, null); // профиля Host у Миши нет — открывать нечего
   assert.equal(created.event.start_at, '2026-11-20T15:00:00.000Z');
+
+  // Есть профиль Host, связанный с организатором, и он виден в каталоге — у события появляется ссылка на его страницу.
+  const [profile] = await db.insert(hosts).values({ telegram_id: 9501, username: 'misha_host', name: 'Миша', user_id: await uid(1) }).returning({ id: hosts.id });
+  await db.insert(practicesTable).values({ host_id: profile!.id, title: 'Йога', topic: 'йога', description: '', price: null, status: 'published', position: 0 });
+  const linked = await (await call(host, 'GET', `/events/${created.event.id}`)).json();
+  assert.equal(linked.host.id, profile!.id);
+  await db.delete(hosts).where(eq(hosts.id, profile!.id));
 
   const res = await call(tma(2, 'Дато'), 'POST', `/events/${created.event.id}/rsvp`, { approval_status: 'approved' });
   assert.equal(res.status, 200);

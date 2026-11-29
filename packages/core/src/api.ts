@@ -99,7 +99,8 @@ export interface EventView {
   cover_url: string | null; // в Luma — event.cover_url; у нас картинка хранится отдельно от строки события, поэтому рядом с ним
   cover_pending: boolean; // в Luma нет: обложку сейчас рисует иллюстратор, через минуту-другую появится cover_url
   ticket_types: TicketType[];
-  host: { first_name: string; user_photo_url: string | null };
+  /** `id` — страница организатора (Host), если у него она есть и открыта; в Luma такого нет. */
+  host: { id: string | null; first_name: string; user_photo_url: string | null };
   guests: GuestView[]; // отказавшихся видит только организатор
   guest_counts: { approved: number; maybe: number; declined: number }; // approved — занятые места, с учётом «+1»
   /** Отзывы гостей после события: средняя оценка видна всем, сами отзывы — только организатору. */

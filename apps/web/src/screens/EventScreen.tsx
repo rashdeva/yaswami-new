@@ -22,9 +22,11 @@ interface Props {
   toast: (text: string) => void;
   /** Организатору: открыть экран «Редактировать». */
   onEdit: () => void;
+  /** Открыть страницу организатора. */
+  onHost: (hostId: string) => void;
 }
 
-export function EventScreen({ id, userId, onBack, onKind, toast, onEdit }: Props) {
+export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost }: Props) {
   const { view, failed, reload, rsvp, update } = useEvent(id);
   const [pending, setPending] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -177,7 +179,13 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit }: Props
 
       <h2>Гости</h2>
       <div className="group">
-        <GuestRow name={view.host.first_name} photo={view.host.user_photo_url} label="организатор">{is_host && ' (вы)'}</GuestRow>
+        {view.host.id ? (
+          <button className="plain" onClick={() => onHost(view.host.id!)}>
+            <GuestRow name={view.host.first_name} photo={view.host.user_photo_url} label="организатор ›">{is_host && ' (вы)'}</GuestRow>
+          </button>
+        ) : (
+          <GuestRow name={view.host.first_name} photo={view.host.user_photo_url} label="организатор">{is_host && ' (вы)'}</GuestRow>
+        )}
         {guests.length > 0 ? guests.map((g, i) => (
           <GuestRow key={i} name={g.user_first_name} photo={g.user_photo_url} label={GUEST_LABEL[g.approval_status]}>
             {g.is_me && ' (вы)'}{g.plus_ones > 0 && ` +${g.plus_ones}`}

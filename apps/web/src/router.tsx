@@ -359,7 +359,7 @@ function EventPage() {
   const navigate = useNavigate();
   const { me } = useSession();
   const { toast, onKind, onBack } = useShell();
-  return <EventScreen key={id} id={id} userId={me?.user.id} onBack={onBack} onKind={onKind} toast={toast} onEdit={() => void navigate({ to: '/events/$id/edit', params: { id } })} />;
+  return <EventScreen key={id} id={id} userId={me?.user.id} onBack={onBack} onKind={onKind} toast={toast} onHost={(hostId) => void navigate({ to: '/hosts/$id', params: { id: hostId } })} onEdit={() => void navigate({ to: '/events/$id/edit', params: { id } })} />;
 }
 const event = createRoute({ getParentRoute: () => personal, path: '/events/$id', component: EventPage });
 
