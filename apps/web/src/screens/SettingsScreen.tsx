@@ -1,4 +1,4 @@
-// Настройки профиля: город, мои темы, уведомления бота и выход. Гостю без входа — город и приглашение войти.
+// Настройки профиля: у организатора — как его видят гости и его страница; город, мои темы, уведомления бота и выход. Гостю без входа — город и приглашение войти.
 import { useEffect } from 'react';
 import type { Notification } from '@yaswami/core';
 import { topicIcon } from '@yaswami/core';
@@ -7,6 +7,7 @@ import { useCity } from '../hooks/useSession.ts';
 import { useTopicSubscription } from '../hooks/useTopicSubscription.ts';
 import { useTopics } from '../hooks/useTopics.ts';
 import { useViewed } from '../hooks/useViewed.ts';
+import { HostSelfSettings } from './HostSelfSettings.tsx';
 
 /** Уведомления и для кого они: организаторские показываем только организатору. */
 const NOTIFICATIONS: { kind: Notification; title: string; host?: boolean }[] = [
@@ -22,6 +23,8 @@ interface Props {
   authed: boolean;
   /** Организатор: показать и его уведомления. */
   host: boolean;
+  /** У человека есть страница организатора: её настройки — здесь же. */
+  hostPage: { onEditPage: (() => void) | null; onBadges: () => void } | null;
   /** Гостю: войти. null — войти здесь нельзя (вне Telegram без настроенного входа). */
   onLogin: (() => void) | null;
   /** Выйти на сайте; null — в Telegram, там выходить не из чего. */
@@ -30,7 +33,7 @@ interface Props {
   onBack: (() => void) | null;
 }
 
-export function SettingsScreen({ authed, host, onLogin, onLogout, onBack }: Props) {
+export function SettingsScreen({ authed, host, hostPage, onLogin, onLogout, onBack }: Props) {
   const city = useCity();
   useViewed('settings_opened');
   useEffect(() => { document.title = 'Настройки — Я с вами'; }, []);
@@ -40,6 +43,8 @@ export function SettingsScreen({ authed, host, onLogin, onLogout, onBack }: Prop
         {onBack && <button className="chip" onClick={onBack}>← Профиль</button>}
         <h1>Настройки</h1>
       </div>
+
+      {hostPage && <HostSelfSettings onEditPage={hostPage.onEditPage} onBadges={hostPage.onBadges} />}
 
       <h2>Город</h2>
       <div className="group">

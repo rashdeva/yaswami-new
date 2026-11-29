@@ -677,3 +677,72 @@ h2.today { color: var(--btn); }
 .hero .face, .hero .avatar.big { width: 96px; height: 96px; }
 .hero .avatar.big { font-size: 40px; }
 .hero .avatar.big svg { width: 52px; height: 52px; }
+
+/* Страница Host по документу (ADR-0016): свои блоки и оформление. Цвета — в tokens.css. */
+/* Шапке цвета задаём прямо: у неё свои --a/--b от темы события (data-topic) и от шаблона приложения. */
+:root[data-page-theme] .hero { --a: var(--page-a); --b: var(--page-b); }
+:root[data-page-tint] .hero { --a: var(--tint); --b: color-mix(in srgb, var(--tint) 62%, #000); }
+:root[data-page-tint] .hero, :root[data-page-tint] .hero small { color: var(--on-tint); }
+:root[data-page-font='serif'] :is(h1, h2, .facts b) { font-family: 'New York', 'Iowan Old Style', Georgia, 'Times New Roman', serif; letter-spacing: 0; }
+:root[data-page-font='display'] :is(h1, h2, .facts b) { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; font-weight: 800; letter-spacing: -.03em; }
+:root[data-page-shape='sharp'] :is(.group, .hero, .cta, .chip, .ev, .product) { border-radius: 10px; }
+:root[data-page-shape='round'] :is(.group, .ev, .product) { border-radius: 34px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin: 12px 16px 0; }
+.facts a { margin: 0; padding: 12px 6px; text-align: center; text-decoration: none; color: inherit; min-height: 44px; }
+.facts b { display: block; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.facts small { display: block; margin-top: 2px; font-size: 12px; color: var(--hint); }
+.links { margin-top: 12px; }
+.links .row { justify-content: space-between; text-decoration: none; color: inherit; font-weight: 500; }
+.links .row > span[aria-hidden] { color: var(--hint); }
+.links .mention { padding: 12px 18px; font-weight: 400; }
+.links .mention small { display: block; margin-top: 3px; font-size: 13px; color: var(--hint); }
+/* Настройка страницы Host: блоки со стрелками, цвета на выбор. */
+.blk { margin-top: 10px; }
+.blk .row > .grow { flex: 1; min-width: 0; font-weight: 500; }
+.blk .row > .grow small { display: block; font-size: 13px; font-weight: 400; color: var(--hint); }
+.blk .row > button { flex: none; width: 44px; height: 44px; border: 0; background: none; cursor: pointer; color: var(--hint); }
+.blk .row > button:disabled { opacity: .3; cursor: default; }
+.blk .row.add { border: 0; border-top: .5px solid var(--line); background: none; color: var(--btn); cursor: pointer; }
+.blk .row.list { margin: 0; padding: 12px 18px; font-size: 14px; color: var(--hint); }
+.row .hint { color: var(--hint); }
+.swatches { display: flex; gap: 10px; padding: 4px 16px 0; flex-wrap: wrap; }
+.swatches button { width: 44px; height: 44px; border-radius: 50%; border: .5px solid var(--line); background: var(--mat); cursor: pointer; font-weight: 600; }
+.swatches button[aria-pressed='true'] { outline: 2px solid var(--text); outline-offset: 2px; }
+/* Значки организатора на его странице: только заработанные. */
+.badges { display: flex; gap: 6px; margin: 12px 16px 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.badges li { flex: none; width: 76px; text-align: center; font-size: 12px; line-height: 1.2; }
+.badges img { display: block; width: 56px; height: 56px; margin: 0 auto 4px; }
+.blk .row.found { padding: 10px 0 10px 18px; }
+.blk .row.found > .grow { font-weight: 400; font-size: 15px; }
+.blk .row.found a { color: var(--btn); font-size: 13px; white-space: nowrap; }
+/* Шапка страницы Host: с фото во всю шапку (pic) и с крупным портретом без плашки (mid). */
+.hero.pic { min-height: 340px; display: flex; flex-direction: column; justify-content: flex-end; }
+.hero.pic::before { z-index: 1; background: linear-gradient(rgba(0, 0, 0, .25), transparent 30%, transparent 45%, rgba(0, 0, 0, .78)); }
+.hero.pic > :not(.bg) { z-index: 2; }
+.hero.pic .face { display: none; }
+.hero.pic .back { align-self: flex-start; margin-bottom: auto; }
+:root .hero.pic, :root .hero.pic small { color: #fff; }
+.hero.mid { background: none; box-shadow: none; text-align: center; padding-bottom: 6px; }
+.hero.mid::before { display: none; }
+.hero.mid .face { width: 132px; height: 132px; margin: 8px auto 0; box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--btn); }
+.hero.mid .back { display: block; margin-right: auto; }
+:root .hero.mid { color: var(--text); }
+:root .hero.mid small { color: var(--hint); }
+:root .hero.mid :is(.back, .tools button) { background: var(--glass); border-color: var(--stroke); color: var(--text); }
+/* Значки мастера отдельным экраном: все двенадцать, закрытые — серые, с подсказкой, как открыть. */
+.badge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 8px; margin: 16px 16px 0; padding: 0; list-style: none; text-align: center; font-size: 14px; font-weight: 500; }
+.badge-grid img { display: block; width: 84px; height: 84px; margin: 0 auto 4px; }
+.badge-grid li[data-off] img { filter: grayscale(1); opacity: .35; }
+.badge-grid li[data-off] { color: var(--hint); }
+.badge-grid small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--hint); }
+.caption { margin: 14px 20px 6px; font-size: 13px; color: var(--hint); }
+/* Настройки организатора: портрет со сменой, строки-переходы. */
+.row.self-photo { padding: 12px 18px; gap: 14px; }
+.row.self-photo img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: var(--glass); flex: none; }
+.row.self-photo .grow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.link { border: 0; background: none; padding: 6px 0; min-height: 32px; color: var(--btn); cursor: pointer; text-align: left; }
+.row.nav { border-left: 0; border-right: 0; border-bottom: 0; background: none; cursor: pointer; min-height: 52px; }
+.row.nav:first-child { border-top: 0; }
+.row.nav .grow { flex: 1; }
+.row.nav > span[aria-hidden] { color: var(--hint); }
+.group > .row.add { border: 0; border-top: .5px solid var(--line); background: none; color: var(--btn); cursor: pointer; font-weight: 600; justify-content: center; }

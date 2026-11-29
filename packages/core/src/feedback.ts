@@ -2,6 +2,8 @@
 // только `feedback_email` — письмо с вопросом после события; ни ресурса отзывов, ни оценки организатора в API нет.
 // Имена — наши, в пару к отзывам на событие (`feedback` у события, `event_feedback`).
 import * as z from 'zod';
+import type { HostPageSuggestions } from './host-pages.ts';
+import { HostPage, HostPageSlug } from './host-pages.ts';
 
 /** Сколько оценок нужно, чтобы показать среднюю: одна оценка — это мнение одного человека, а не репутация. */
 export const FEEDBACK_AVERAGE_MIN = 3;
@@ -58,18 +60,40 @@ export interface HostFeedbackEntry {
   updated_at: Date;
 }
 
-/** Правка своего профиля организатора самим мастером. Пока одно поле: что он даёт гостю за отзыв; null — убрать. */
+export const HOST_NAME_MAX = 80;
+export const HOST_SUMMARY_MAX = 600;
+
+/**
+ * Правка своего профиля организатора самим мастером; меняется только переданное. `name`, `summary` и `avatar_url` — как
+ * его видят гости: имя, пара фраз о себе и портрет (в Luma у человека те же `name` и `avatar_url`); `feedback_bonus` —
+ * что он даёт гостю за отзыв; `slug` и `page` — короткий адрес и документ его страницы (ADR-0016), открыты возможностью
+ * `host_page`.
+ */
 export const HostSelfUpdateInput = z.object({
-  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable()
+  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable().optional()
     .describe('What the organizer gives a guest for leaving feedback, in their own words ("−10% на следующий визит"); null removes it. The organizer honours it themselves: the service does not check or pay it'),
+  name: z.string().trim().min(1).max(HOST_NAME_MAX).optional().describe('Their name as guests see it on the page'),
+  summary: z.string().trim().min(1).max(HOST_SUMMARY_MAX).nullable().optional().describe('A few sentences about them and what they do, in their own words; null clears it'),
+  avatar_url: z.string().max(6_000_000).nullable().optional().describe('New portrait as a data URL (png or jpeg); null returns the Telegram photo'),
+  slug: HostPageSlug.nullable().optional().describe('Short address of their page, yaswami.com/<slug>; null releases it'),
+  page: HostPage.nullable().optional().describe('The page document: look (`theme`, `font`, `shape`, `header`, `tint_color`) and `blocks` in order; null returns the default page'),
 });
 export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
 
 /** Свой профиль организатора. `feedback_url` — ссылка «оставьте отзыв обо мне» для клиентов мастера: открывает бота. */
 export interface HostSelf {
   host_id: string;
+  name: string;
+  summary: string | null;
+  photo_url: string; // свой портрет, если загружен, иначе фото из Telegram
+  has_avatar: boolean; // портрет загружен самим мастером
   feedback_bonus: string | null;
   feedback_url: string;
+  slug: string | null; // короткий адрес страницы; null — не занят
+  page: HostPage; // документ страницы; у ненастроенной — defaultHostPage()
+  page_customized: boolean; // организатор менял страницу сам
+  page_suggestions: HostPageSuggestions; // факты и упоминания из его канала, которые можно добавить на страницу; пусто — нечего или канал не разбирали
+  url: string; // адрес его страницы: короткий, если занят
 }
 
 /** Отзыв на услугу глазами команды: любой, и без ответа тоже. */

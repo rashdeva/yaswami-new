@@ -6,6 +6,8 @@ import type { HostFeedbackEntry, HostFeedbackSummary } from './feedback.ts';
 import { Event as EventSchema, Notification, RsvpInput, TicketType as TicketTypeSchema } from './schema.ts';
 import { OTHER_TOPIC, isTopic } from './topics.ts';
 import type { ProductItem } from './products.ts';
+import type { HostPage } from './host-pages.ts';
+import type { HostBadge } from './host-badges.ts';
 
 const isTimeZone = (tz: string) => {
   try {
@@ -276,6 +278,9 @@ export interface HostItem extends HostListItem {
   events: CollectedEventItem[];
   products: ProductItem[]; // что мастер продаёт и что видит гость (как в products/list), свежие сверху
   feedback_entries: HostFeedbackEntry[]; // отзывы на услуги, которые видят все (оценка 4–5 с текстом), свежие сверху
+  slug: string | null; // короткий адрес страницы, если организатор его занял; имя — как у календаря в Luma
+  page: HostPage; // документ страницы: оформление и блоки по порядку (ADR-0016); у ненастроенной — defaultHostPage()
+  badges: HostBadge[]; // заработанные значки (hostBadges), по порядку HOST_BADGES; в Luma такого нет
 }
 
 /**

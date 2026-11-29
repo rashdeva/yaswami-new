@@ -158,6 +158,12 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
     .get('/collected-events', async (c) => c.json(await s.listCollectedEvents(db, CityFilterInput.parse(c.req.query()))))
     .get('/collected-events/:id', async (c) => c.json(await s.getCollectedEvent(db, c.req.param('id'))))
     .get('/hosts', async (c) => c.json(await s.listHosts(db, CityFilterInput.parse(c.req.query()))))
+    // Портрет, который мастер загрузил сам. Время правки стоит в адресе (?v=), поэтому кэшируется навсегда.
+    .get('/hosts/:id/avatar', async (c) => {
+      const data = await s.getHostAvatar(db, c.req.param('id'));
+      if (!data) return c.json({ error: 'not_found' }, 404);
+      return c.body(new Uint8Array(data), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' });
+    })
     .get('/hosts/:id', async (c) => c.json(await s.getHost(db, c.req.param('id'))))
     .get('/search', async (c) => c.json(await s.search(db, SearchInput.parse(c.req.query()))))
     .get('/products', async (c) => c.json(await s.listProducts(db, ProductListInput.parse(c.req.query()))))

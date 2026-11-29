@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createExtractor, createOfferExtractor, createPracticeClassifier, createProductExtractor, createSearchMatcher, createSummarizer, createTopicProposer, looksLikeEvent, looksLikeRecurring, mergeEvents, pairEvents } from '@yaswami/extract';
+import { createExtractor, createOfferExtractor, createPracticeClassifier, createProductExtractor, createPageDrafter, createSearchMatcher, createSummarizer, createTopicProposer, looksLikeEvent, looksLikeRecurring, mergeEvents, pairEvents } from '@yaswami/extract';
 import { connect, goneReason, loadPeers, newPeers, downloadCover, photoFits, downloadPhotos, downloadVideos, fetchAlbum, fetchChatAnnouncements, fetchPosts, toStats } from './mtproto.mjs';
 import { refreshOld } from './refresh.mjs';
 import { createBucket } from './bucket.mjs';
@@ -54,6 +54,13 @@ const extract = (announcement, place) => extractFor(place)(announcement);
 // GEMINI_FALLBACK_MODELS).
 const sideModel = env.SIDE_MODEL ?? 'gemini-3.1-flash-lite';
 const summarize = createSummarizer({ model: sideModel });
+// Разбор канала в предложения для страницы организатора (ADR-0016): факты и упоминания с источниками. Ещё один вызов ИИ
+// на профиль, поэтому включается отдельно — PAGE_SUGGESTIONS=1.
+const draftPage = env.PAGE_SUGGESTIONS === '1' ? createPageDrafter({ model: sideModel }) : null;
+async function suggestPage(telegram_id, channel) {
+  if (!draftPage || !channel) return;
+  await store.savePageSuggestions(telegram_id, await draftPage(channel));
+}
 const extractOffer = createOfferExtractor({ model: sideModel });
 const extractProducts = createProductExtractor({ model: sideModel });
 const classifyPractice = createPracticeClassifier({ model: sideModel });
@@ -80,6 +87,7 @@ async function profileHosts() {
       const { telegram_id, name, bio, channel } = profile;
       const city = requested.includes(username) || !cityOf.has(username) ? {} : { city_id: cityOf.get(username) };
       await store.saveHost({ telegram_id, username, name, bio, channel: channel?.username ?? null, summary: await summarize(profile), ...city });
+      await suggestPage(telegram_id, channel);
     } else if (requested.includes(username)) await store.rejectRequestedHost(username);
     else notPeople.add(username);
     console.log(`@${username}: ${profile ? `профиль${profile.channel ? `, канал @${profile.channel.username}` : ''}` : 'не человек и не канал'}`);
@@ -91,7 +99,11 @@ async function profileHosts() {
     const profile = await fetchProfile(userbot, host.username);
     // Под username теперь другой человек или никого: чужое в профиль не пишем.
     if (profile?.telegram_id !== Number(host.telegram_id)) await store.profileChecked(host.telegram_id);
-    else await store.refreshHost({ telegram_id: profile.telegram_id, bio: profile.bio, channel: profile.channel?.username ?? null, summary: host.has_summary ? null : await summarize(profile) });
+    else {
+      await store.refreshHost({ telegram_id: profile.telegram_id, bio: profile.bio, channel: profile.channel?.username ?? null, summary: host.has_summary ? null : await summarize(profile) });
+      // Канал разбираем один раз: предложения, которые организатор уже видел, не подменяем.
+      if (!host.has_page) await suggestPage(profile.telegram_id, profile.channel);
+    }
     console.log(`@${host.username}: ${profile?.telegram_id === Number(host.telegram_id) ? 'профиль обновлён' : 'под username уже не он — не обновляем'}`);
     await sleep(host.has_summary ? 2000 : llmPauseMs);
   }

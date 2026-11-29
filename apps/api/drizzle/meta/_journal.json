@@ -561,6 +561,27 @@
       "when": 1795876079720,
       "tag": "20261128142759_events_one_table",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795954717423,
+      "tag": "20261129121837_host_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795955792943,
+      "tag": "20261129123632_host_page_suggestions",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795968429154,
+      "tag": "20261129160709_host_avatar",
+      "breakpoints": true
     }
   ]
 }

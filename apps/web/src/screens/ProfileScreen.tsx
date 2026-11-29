@@ -1,5 +1,6 @@
 // Мой профиль: таким его видят другие — у организатора его страница (HostProfile), у остальных аватар и имя.
-// Справа сверху — «поделиться» (у организатора) и шестерёнка: город, темы, уведомления и выход — в настройках.
+// Справа сверху — «поделиться» (у организатора) и шестерёнка. За шестерёнкой — все настройки разом: как его видят гости
+// (портрет, имя, о себе), его страница и значки, город, темы, уведомления и выход. Под шапкой кнопок нет.
 // Ниже, `children`, — мои события у вошедшего.
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
@@ -77,17 +78,17 @@ interface OwnHostProps {
   toast: (text: string) => void;
 }
 
-/** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
+/** Страница организатора — как её видят другие; «поделиться» и настройки — в шапке; её события — в «Моих событиях» ниже. */
 function OwnHost({ id, city, back, settings, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
-  const share = () => shareLink(hostLink(id), `${host.name} — ${city}`, toast);
+  const share = () => shareLink(host.slug ? host.url : hostLink(id), `${host.name} — ${city}`, toast);
   return (
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
       tools={<><HeroButton icon="share" label="Поделиться профилем" onClick={share} />{settings}</>}
-      lead={<div className="profile-share"><button className="cta alt" onClick={share}>Поделиться профилем</button></div>} />
+      />
   );
 }

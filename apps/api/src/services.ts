@@ -8,12 +8,12 @@ import type {
   TicketTypeCreateInput, TicketTypeUpdateInput, User, UserSelfUpdateInput, VisitInput,
 } from '@yaswami/core';
 import type { CollectedEvent } from '@yaswami/core';
-import { ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
+import { hostBadges, defaultHostPage, HostPage, hostPagePath, HostPageSlug, ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
 import { afterCommit } from './audit.ts';
 // Цикл с auth.ts безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { telegramIdOf } from './auth.ts';
 import type { Db, Tx } from './db/client.ts';
-import { apiTokens, cities, contacts, eventFeedback, events, guests, hosts, photos, practiceFeedback, practices, practiceSignups, products, sources, subscriptions, ticketTypes, userActivity, userIdentities, users, visits } from './db/schema.ts';
+import { apiTokens, cities, contacts, eventFeedback, events, guests, hostAvatars, hosts, photos, practiceFeedback, practices, practiceSignups, products, sources, subscriptions, ticketTypes, userActivity, userIdentities, users, visits } from './db/schema.ts';
 import { optimizeImage, photoUrl, saveCover, storedPhotoUrl } from './photos.ts';
 import { illustrator } from './support.ts';
 import { eventFeedbackView, hostFeedbackEntries, hostFeedbackSummaries, hostFeedbackUrl, NO_FEEDBACK } from './feedback.ts';
@@ -542,8 +542,19 @@ export async function getCollectedEvent(db: Db, slug: string, anyStatus = false)
 type HostRecord = typeof hosts.$inferSelect;
 const hostCard = (h: HostRecord): Omit<CollectedHost, 'photos'> => ({
   id: h.id, name: h.name, summary: h.summary, channel_url: h.channel && `https://t.me/${h.channel}`, instagram_handle: h.instagram_handle,
-  photo_url: `https://t.me/i/userpic/320/${h.username}.jpg`, confirmed: h.user_id !== null,
+  photo_url: hostPhotoUrl(h), confirmed: h.user_id !== null,
 });
+
+/** Портрет организатора: загруженный им самим (время правки в адресе — кэшируется навсегда), иначе фото из Telegram. */
+export const hostPhotoUrl = (h: Pick<HostRecord, 'id' | 'username' | 'avatar_at'>): string =>
+  h.avatar_at ? `${settings.publicUrl}/api/hosts/${h.id}/avatar?v=${h.avatar_at.getTime()}` : `https://t.me/i/userpic/320/${h.username}.jpg`;
+
+/** Байты портрета, который мастер загрузил сам; null — не загружал. */
+export async function getHostAvatar(db: Db, id: string): Promise<Buffer | null> {
+  if (!UUID.test(id)) return null;
+  const [row] = await db.select({ data: hostAvatars.data }).from(hostAvatars).where(eq(hostAvatars.host_id, id));
+  return row?.data ?? null;
+}
 /** Фото сообщества, новые сверху; лежат в бакете. Источник — telegram:<канал>/<публикация>: из него же ссылка на публикацию. */
 const hostPhotos = (h: HostRecord): CollectedHost['photos'] =>
   h.photos.slice(0, HOST_PHOTOS).map((p) => ({ url: p.url, source_url: hostPhotoSourceUrl(p.source) }));
@@ -577,7 +588,7 @@ function toHostListItem(h: HostRecord, all: Practice[], eventTopics: (string | u
   if (!practices.length && !eventTopics.length && !sells && !always) return null;
   const mentioned = new Set([...practices.map((p) => p.topic), ...eventTopics]);
   return {
-    ...hostCard(h), id: h.id, username: h.username, contact_url: `https://t.me/${h.username}`, url: `${settings.publicUrl}/hosts/${h.id}`,
+    ...hostCard(h), id: h.id, username: h.username, contact_url: `https://t.me/${h.username}`, url: `${settings.publicUrl}${hostPagePath(h)}`,
     topics: Object.keys(TOPIC_GUIDES).filter((t) => mentioned.has(t)), practices, upcoming_count: eventTopics.length,
     feedback, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
   };
@@ -603,13 +614,19 @@ export async function listHosts(db: Db, { city_id = settings.defaultCityId }: Ci
 
 /** Страница организатора: профиль, Practice, товары, фото сообщества и предстоящие события. */
 export async function getHost(db: Db, id: string): Promise<HostItem> {
-  if (!UUID.test(id)) throw new AppError('not_found', 404);
-  const [h] = await db.select().from(hosts).where(eq(hosts.id, id));
+  // `id` — id организатора или короткий адрес его страницы (`slug`): по нему страница открывается с yaswami.com/<slug>.
+  const bySlug = !UUID.test(id);
+  if (bySlug && !HostPageSlug.safeParse(id).success) throw new AppError('not_found', 404);
+  const [h] = await db.select().from(hosts).where(bySlug ? eq(hosts.slug, id.toLowerCase()) : eq(hosts.id, id));
   const sold = h ? await db.select().from(products).where(and(eq(products.host_id, h.id), liveProduct)).orderBy(desc(products.posted_at), desc(products.id)) : [];
   const item = h && toHostListItem(h, (await practicesByHost(db, h.id)).get(h.id) ?? [], (await upcomingTopicsByHost(db, h.username)).get(h.username) ?? [], (await hostFeedbackSummaries(db, [h.id])).get(h.id), sold.length > 0, true);
   if (!item) throw new AppError('not_found', 404);
   const rows = await collectedWithCover(db).where(and(notStarted, published, eq(events.telegram_username, h!.username))).orderBy(asc(events.start_at));
-  return { ...item, photos: hostPhotos(h!), events: rows.map(toCollectedItem), products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id) };
+  const [upcoming, page] = [rows.map(toCollectedItem), hostPageOf(h!)];
+  return {
+    ...item, photos: hostPhotos(h!), events: upcoming, products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id),
+    slug: h!.slug, page, badges: hostBadges({ confirmed: item.confirmed, practices: item.practices, events: upcoming, attended_count: item.feedback.attended_count, page }),
+  };
 }
 
 // --- Товары мастеров (Product в CONTEXT.md). Пишет их сборщик; здесь — что видит гость.
@@ -765,7 +782,13 @@ export const featuresOf = (actor: Pick<User, 'features'>): Feature[] =>
   Feature.options.filter((f) => settings.featuresOn.includes(f) || actor.features.includes(f));
 
 /** Отказ, если возможность человеку не открыта. Единственное место, где это решается: REST, MCP и бот идут через сервис. */
-function assertFeature(actor: User, feature: Feature) {
+/**
+ * Документ страницы организатора: сохранённый — через схему (новые поля блоков получают значения по умолчанию),
+ * иначе страница как у всех. Документ, который схема уже не принимает, не роняет страницу: рисуем обычную.
+ */
+export const hostPageOf = (h: Pick<HostRecord, 'page'>): HostPage => (h.page ? HostPage.safeParse(h.page).data : undefined) ?? defaultHostPage();
+
+export function assertFeature(actor: User, feature: Feature) {
   if (!featuresOf(actor).includes(feature)) throw new AppError('feature_off', 403);
 }
 

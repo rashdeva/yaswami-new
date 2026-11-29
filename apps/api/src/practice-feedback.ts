@@ -7,17 +7,19 @@
 import { and, desc, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { AdminHostFeedback, HostFeedbackUpdateInput, HostSelf, HostSelfUpdateInput, MessageMedia, Practice, User } from '@yaswami/core';
-import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, mediaExt } from '@yaswami/core';
+import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, hostPagePath, HostPageSuggestions, mediaExt } from '@yaswami/core';
 import { bucket } from './bucket.ts';
 import { telegramIdOf, userIdByTelegram } from './auth.ts';
 import type { Ctx } from './audit.ts';
 import { audited } from './audit.ts';
 import type { Db } from './db/client.ts';
-import { hosts, practiceFeedback, practices, practiceSignups, users } from './db/schema.ts';
+import { hostAvatars, hosts, practiceFeedback, practices, practiceSignups, users } from './db/schema.ts';
 import { hostFeedbackUrl } from './feedback.ts';
 import { alertTeam } from './inbox.ts';
 import { notify, sendCard } from './notifications.ts';
-import { AppError, getHost } from './services.ts';
+import { AppError, assertFeature, getHost, hostPageOf, hostPhotoUrl, imageBytes } from './services.ts';
+import { MAX_INPUT_PIXELS } from './photos.ts';
+import sharp from 'sharp';
 import { settings } from './settings.ts';
 import { bot } from './telegram.ts';
 
@@ -226,7 +228,12 @@ async function ownHost(db: Db, actor: User) {
   return host;
 }
 
-const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
+const toHostSelf = (h: typeof hosts.$inferSelect): HostSelf => ({
+  host_id: h.id, name: h.name, summary: h.summary, photo_url: hostPhotoUrl(h), has_avatar: h.avatar_at != null, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
+  slug: h.slug, page: hostPageOf(h), page_customized: h.page != null,
+  // Писал сборщик сырым SQL: читаем через схему, негодное — как будто не разбирали.
+  page_suggestions: HostPageSuggestions.safeParse(h.page_suggestions).data ?? { facts: [], mentions: [] }, url: `${settings.publicUrl}${hostPagePath(h)}`,
+});
 
 /** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));
@@ -234,9 +241,39 @@ export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toH
 /** Мастер правит свой профиль: что он даёт гостю за отзыв. Обещание исполняет он сам — мы его только показываем. */
 export async function updateHostSelf(db: Db, actor: User, input: HostSelfUpdateInput): Promise<HostSelf> {
   const host = await ownHost(db, actor);
-  const [saved] = await db.update(hosts).set({ feedback_bonus: input.feedback_bonus }).where(eq(hosts.id, host.id)).returning();
-  return toHostSelf(saved!);
+  // Свою страницу (короткий адрес и документ) настраивает тот, кому открыта возможность; обещание за отзыв — любой мастер.
+  if (input.slug !== undefined || input.page !== undefined) assertFeature(actor, 'host_page');
+  // Портрет: квадрат 512 пикселей, JPEG. Файл — в host_avatars, в адресе фото стоит время правки (avatar_at).
+  const avatar = input.avatar_url
+    ? await sharp(await imageBytes(input.avatar_url), { limitInputPixels: MAX_INPUT_PIXELS }).rotate().resize(AVATAR_SIDE, AVATAR_SIDE, { fit: 'cover' }).jpeg({ quality: 86 }).toBuffer()
+      .catch(() => { throw new AppError('bad_image', 400); })
+    : null;
+  const set = {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.summary !== undefined ? { summary: input.summary } : {}),
+    ...(input.avatar_url !== undefined ? { avatar_at: avatar ? new Date() : null } : {}),
+    ...(input.feedback_bonus !== undefined ? { feedback_bonus: input.feedback_bonus } : {}),
+    ...(input.slug !== undefined ? { slug: input.slug } : {}),
+    ...(input.page !== undefined ? { page: input.page } : {}),
+  };
+  if (!Object.keys(set).length) return toHostSelf(host);
+  // Занятость адреса решает уникальный индекс, а не проверка перед записью: двое не займут один адрес одновременно.
+  const saved = await db.transaction(async (tx) => {
+    if (avatar) await tx.insert(hostAvatars).values({ host_id: host.id, data: avatar }).onConflictDoUpdate({ target: hostAvatars.host_id, set: { data: avatar } });
+    else if (input.avatar_url === null) await tx.delete(hostAvatars).where(eq(hostAvatars.host_id, host.id));
+    const [row] = await tx.update(hosts).set(set).where(eq(hosts.id, host.id)).returning();
+    return row!;
+  }).catch((e: unknown) => {
+    if (isUniqueViolation(e)) throw new AppError('slug_taken', 409);
+    throw e;
+  });
+  return toHostSelf(saved);
 }
+
+const AVATAR_SIDE = 512;
+
+const isUniqueViolation = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && ((e as { code?: string }).code === '23505' || isUniqueViolation((e as { cause?: unknown }).cause));
 
 /**
  * Сводка мастеру: новые и изменённые отзывы на его услуги одним сообщением, когда `feedbackSettleMs` по ним тихо.

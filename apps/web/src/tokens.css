@@ -58,3 +58,28 @@
 [data-topic='kids'] { --c: #f0653a; }
 [data-topic='games'] { --c: #0f8fd6; }
 [data-topic='meet'] { --c: #0e9f95; }
+
+/* Оформление страницы Host (ADR-0016): тему ставит usePageLook атрибутом на корень, пока страница открыта.
+   Тема задаёт все цвета сама — и в светлом, и в тёмном приложении она выглядит одинаково. Стоят после тем приложения:
+   при равной силе правил побеждает страница. --page-a/--page-b — шапка и «воздух». */
+:root[data-page-theme='sand'] {
+  --bg: #f6efe4; --text: #2b2118; --hint: rgba(43, 33, 24, 0.66); --line: rgba(43, 33, 24, 0.13);
+  --mat: rgba(255, 255, 255, 0.74); --glass: rgba(255, 255, 255, 0.5); --stroke: rgba(255, 255, 255, 0.8); --shine: rgba(255, 255, 255, 0.65);
+  --shadow: 0 10px 30px rgba(74, 46, 20, 0.08), 0 1px 2px rgba(74, 46, 20, 0.05);
+  --btn: #b8481f; --btn-text: #fff; --page-a: #c8552b; --page-b: #8f3413; --air: 26%; color-scheme: light;
+}
+:root[data-page-theme='night'] {
+  --bg: #111318; --text: #f2f2f0; --hint: rgba(235, 235, 245, 0.64); --line: rgba(160, 160, 175, 0.26);
+  --mat: rgba(44, 46, 54, 0.66); --glass: rgba(120, 120, 128, 0.26); --stroke: rgba(255, 255, 255, 0.13); --shine: rgba(255, 255, 255, 0.14);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --btn: #8fd3b6; --btn-text: #0f2a20; --page-a: #2b3a55; --page-b: #171c2a; --air: 24%; color-scheme: dark;
+}
+:root[data-page-theme='mint'] {
+  --bg: #e8f5ee; --text: #0f2e24; --hint: rgba(15, 46, 36, 0.66); --line: rgba(15, 46, 36, 0.13);
+  --mat: rgba(255, 255, 255, 0.74); --glass: rgba(255, 255, 255, 0.5); --stroke: rgba(255, 255, 255, 0.8); --shine: rgba(255, 255, 255, 0.65);
+  --shadow: 0 10px 30px rgba(8, 80, 65, 0.08), 0 1px 2px rgba(8, 80, 65, 0.05);
+  --btn: #0f6e56; --btn-text: #fff; --page-a: #1d9e75; --page-b: #0f6e56; --air: 26%; color-scheme: light;
+}
+:root[data-page-theme] { --a: var(--page-a); --b: var(--page-b); }
+/* Главный цвет, который выбрал организатор: кнопки и шапка. Текст на нём (--on-tint) считает onTintColor. */
+:root[data-page-tint] { --btn: var(--tint); --btn-text: var(--on-tint); --a: var(--tint); --b: color-mix(in srgb, var(--tint) 62%, #000); }

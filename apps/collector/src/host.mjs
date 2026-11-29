@@ -41,9 +41,27 @@ async function fetchChannel(client, username) {
   if (entity.className !== 'Channel' || !entity.broadcast) return null; // группа или человек — не канал
   const { fullChat } = await client.invoke(new telegram.Api.channels.GetFullChannel({ channel: entity }));
   const posts = await client.getMessages(entity, { limit: 30 });
+  const handle = entity.username.toLowerCase();
   return {
-    id: String(entity.id), username: entity.username.toLowerCase(), title: entity.title, about: fullChat.about,
+    id: String(entity.id), username: handle, title: entity.title, about: fullChat.about,
     posts: posts.map((m) => m.message?.slice(0, 1000)).filter(Boolean),
+    // Те же публикации с адресом, датой и «откуда переслано» — для разбора канала в предложения страницы (ADR-0016).
+    items: posts.flatMap((m) => toChannelPost(handle, m) ?? []),
+  };
+}
+
+/**
+ * Публикация канала для разбора в предложения страницы: { url, date, text, forwarded_from } или null, если текста нет.
+ * `forwarded_from` — название канала, откуда публикация переслана: по нему видно, что о мастере написал кто-то другой.
+ * Пересланное от человека (не из канала) источником не считаем: такой отзыв нечем подтвердить.
+ */
+export function toChannelPost(username, m) {
+  if (!m.message) return null;
+  return {
+    url: `https://t.me/${username}/${m.id}`,
+    date: new Date(m.date * 1000).toISOString().slice(0, 10),
+    text: m.message.slice(0, 1500),
+    forwarded_from: m.fwdFrom ? m.forward?.chat?.title ?? null : null,
   };
 }
 
@@ -101,7 +119,7 @@ export async function syncHostPhotos(client, bucket, channel, known) {
   return latest.sources.filter((source) => urls.has(source)).map((source) => ({ source, url: urls.get(source) }));
 }
 
-/** { telegram_id, name, bio, channel: { username, title, about, posts } | null } или null, если под username не человек и не канал. */
+/** { telegram_id, name, bio, channel: { username, title, about, posts, items } | null } или null, если под username не человек и не канал. */
 export async function fetchProfile(client, username) {
   if (!client.connected) await client.connect();
   const full = await client.invoke(new telegram.Api.users.GetFullUser({ id: username })).catch(orNull);

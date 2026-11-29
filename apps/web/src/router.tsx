@@ -20,6 +20,8 @@ import { EditScreen } from './screens/EditScreen.tsx';
 import { EventScreen } from './screens/EventScreen.tsx';
 import { FeedScreen } from './screens/FeedScreen.tsx';
 import { HostScreen } from './screens/HostScreen.tsx';
+import { BadgesScreen } from './screens/BadgesScreen.tsx';
+import { PageEditScreen } from './screens/PageEditScreen.tsx';
 import { HostsScreen } from './screens/HostsScreen.tsx';
 import { ListScreen } from './screens/ListScreen.tsx';
 import { ProductScreen } from './screens/ProductScreen.tsx';
@@ -219,12 +221,31 @@ function HostPage() {
   const { onBack, toast } = useShell();
   return (
     <HostScreen key={id} id={id} city={city} onBack={onBack} toast={toast}
-      own={me?.host_id === id}
+      own={(host) => me?.host_id === host}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })} />
   );
 }
 const hostRoute = createRoute({ getParentRoute: () => app, path: '/hosts/$id', component: HostPage });
+
+/**
+ * Короткий адрес страницы Host: yaswami.com/<slug> (ADR-0016). Разделы приложения роутер выбирает раньше — они заданы
+ * точным путём, а занять их имена нельзя (RESERVED_SLUGS). Адрес, под которым никого нет, ведёт на витрину.
+ */
+function HostSlugPage() {
+  const { slug } = hostSlugRoute.useParams();
+  const navigate = useNavigate();
+  const { city, me } = useSession();
+  const { onBack, toast } = useShell();
+  const gone = useCallback(() => void navigate({ to: '/', replace: true }), [navigate]);
+  return (
+    <HostScreen key={slug} id={slug} city={city} onBack={onBack} toast={toast} onGone={gone}
+      own={(host) => me?.host_id === host}
+      onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
+      onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })} />
+  );
+}
+const hostSlugRoute = createRoute({ getParentRoute: () => app, path: '/$slug', component: HostSlugPage });
 
 /** Товары мастеров — вкладка таббара, когда мастеров набралось; по прямой ссылке открывается всегда. */
 function ProductsPage() {
@@ -330,14 +351,39 @@ const list = createRoute({ getParentRoute: () => app, path: '/my', component: Pr
 
 /** Настройки: город, темы, уведомления и выход. Открыты и гостю — ему город и вход. */
 function SettingsPage() {
+  const navigate = useNavigate();
   const { me, canLogin } = useSession();
+  const canEditPage = useFeature('host_page');
   const canCreate = useFeature('event_create');
   const { onBack } = useShell();
   const logout = useLogout();
   if (me === undefined) return <Spinner />;
-  return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
+  const hostPage = me?.host_id ? { onEditPage: canEditPage ? () => void navigate({ to: '/my/page' }) : null, onBadges: () => void navigate({ to: '/my/badges' }) } : null;
+  return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} hostPage={hostPage} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
 }
 const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settings', component: SettingsPage });
+
+/** Настройка своей страницы — организатору, которому открыта возможность `host_page`; остальным адрес ведёт в профиль. */
+function PageEditPage() {
+  const navigate = useNavigate();
+  const { me, city } = useSession();
+  const allowed = useFeature('host_page');
+  const { onBack } = useShell();
+  if (me === undefined) return <Spinner />;
+  if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
+  return <PageEditScreen city={city} onBack={onBack} onSaved={() => void navigate({ to: '/my' })} />;
+}
+const pageEditRoute = createRoute({ getParentRoute: () => app, path: '/my/page', component: PageEditPage });
+
+/** Значки мастера: какие заработаны и как открыть остальные. Не организатору адрес ведёт в профиль. */
+function BadgesPage() {
+  const { me } = useSession();
+  const { onBack } = useShell();
+  if (me === undefined) return <Spinner />;
+  if (!me?.host_id) return <Navigate to="/my" replace />;
+  return <BadgesScreen hostId={me.host_id} onBack={onBack} />;
+}
+const badgesRoute = createRoute({ getParentRoute: () => app, path: '/my/badges', component: BadgesPage });
 
 /** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
@@ -383,7 +429,7 @@ const edit = createRoute({ getParentRoute: () => personal, path: '/events/$id/ed
 const editSection = createRoute({ getParentRoute: () => personal, path: '/events/$id/edit/$section', component: () => <EditPage {...editSection.useParams()} /> });
 
 export const router = createRouter({
-  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, personal.addChildren([people, create, event, edit, editSection])])]),
+  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, hostSlugRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, pageEditRoute, badgesRoute, personal.addChildren([people, create, event, edit, editSection])])]),
   defaultNotFoundComponent: () => <Navigate to="/" replace />, // незнакомый адрес — на витрину
 });
 

@@ -5,10 +5,10 @@ import { after, before, beforeEach, mock, test } from 'node:test';
 import { asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
-import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
+import type { HostSelf, AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
-import { collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
+import { defaultHostPage, collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
 import type { CollectedEvent, CollectedMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
@@ -540,6 +540,114 @@ test('подтверждение владельцем: предлагается 
     await newEvent(owner);
   } finally {
     settings.featuresOn = ['event_create'];
+  }
+});
+
+test('страница Host: короткий адрес и документ из блоков — правит сам организатор, кому открыта возможность', async () => {
+  const [M, N, G] = [9160, 9161, 9162];
+  for (const id of [M, N, G]) await call(tma(id, `P${id}`), 'GET', '/me');
+  const [host] = await db.insert(hosts).values({ user_id: await uid(M), telegram_id: M, username: 'page_master', name: 'Антон', status: 'published' }).returning();
+  await db.insert(hosts).values({ user_id: await uid(N), telegram_id: N, username: 'page_other', name: 'Аня', status: 'published' });
+  const me = tma(M, `P${M}`);
+  const patch = (who: Parameters<typeof call>[0], body: unknown) => call(who, 'PATCH', '/me/host', body);
+  const view = async (id: string) => (await app.request(`/hosts/${id}`)).json() as Promise<HostItem>;
+  const before = settings.featuresOn;
+
+  // Ничего не настроено: страница как у всех, адрес — по id.
+  assert.deepEqual([(await view(host!.id)).slug, (await view(host!.id)).page, (await view(host!.id)).url], [null, defaultHostPage(), `${settings.publicUrl}/hosts/${host!.id}`]);
+
+  // Без возможности host_page адрес и документ не меняются, а обещание за отзыв — по-прежнему можно.
+  settings.featuresOn = [];
+  try {
+    assert.deepEqual([(await patch(me, { slug: 'anton' })).status, (await patch(me, { page: defaultHostPage() })).status], [403, 403]);
+    assert.deepEqual(await (await patch(me, { slug: 'anton' })).json(), { error: 'feature_off' });
+    assert.equal((await patch(me, { feedback_bonus: 'Чай' })).status, 200);
+  } finally {
+    settings.featuresOn = [...before, 'host_page'];
+  }
+
+  try {
+    // Адрес: приводится к нижнему регистру; занятые разделы сайта и чужой адрес — отказ.
+    const taken = (await (await patch(me, { slug: 'Anton-Sverchkov' })).json()) as HostSelf;
+    assert.deepEqual([taken.slug, taken.url, taken.feedback_bonus], ['anton-sverchkov', `${settings.publicUrl}/anton-sverchkov`, 'Чай'], 'остальное не тронуто');
+    for (const bad of ['admin', 'hosts', 'ab', 'аня']) assert.equal((await patch(me, { slug: bad })).status, 400, bad);
+    const other = await patch(tma(N, `P${N}`), { slug: 'anton-sverchkov' });
+    assert.deepEqual([other.status, await other.json()], [409, { error: 'slug_taken' }]);
+    assert.equal((await patch(me, { slug: 'anton-sverchkov' })).status, 200, 'свой же адрес — не конфликт');
+
+    // Страница открывается и по адресу, и по id; ссылка на неё — короткая.
+    const bySlug = await view('anton-sverchkov');
+    assert.deepEqual([bySlug.id, bySlug.slug, bySlug.url], [host!.id, 'anton-sverchkov', `${settings.publicUrl}/anton-sverchkov`]);
+    assert.equal((await view(host!.id)).id, host!.id);
+    assert.deepEqual([(await app.request('/hosts/no-such-page')).status, (await app.request('/hosts/admin')).status], [404, 404]);
+
+    // Документ: оформление и блоки по порядку; цвет приводится к #rrggbb, блоки получают настройки по умолчанию.
+    const doc = {
+      theme: 'night', font: 'serif', shape: 'round', tint_color: '#F2B84B',
+      blocks: [
+        { type: 'facts', facts: [{ value: 'с 2022', label: 'берёт учеников', source_url: 'https://t.me/ayasverchkov/12' }] },
+        { type: 'contact' }, { type: 'practices' }, { type: 'events' },
+        { type: 'links', links: [{ label: 'Царица Ночь', url: 'https://band.link/caricanoch' }] },
+      ],
+    };
+    const saved = (await (await patch(me, { page: doc })).json()) as HostSelf;
+    assert.equal(saved.page_customized, true);
+    assert.deepEqual([saved.page.tint_color, saved.page.blocks.map((b) => b.type), saved.page.blocks[3]], ['#f2b84b', ['facts', 'contact', 'practices', 'events', 'links'], { type: 'events', limit: 3 }]);
+    assert.deepEqual((await view(host!.id)).page, saved.page, 'гость видит тот же документ');
+    // Значки выдаёт сервер: организатор вошёл сам — «Подтверждён»; три упоминания из разных источников — «О нём пишут».
+    assert.deepEqual((await view(host!.id)).badges, ['verified']);
+    const mentions = ['Дананг изнутри', 'Остров', 'Вьетнам полезное'].map((source_name, i) => ({ title: 'Отзыв', source_name, source_url: `https://t.me/c/${i}` }));
+    await patch(me, { page: { ...doc, blocks: [...doc.blocks, { type: 'mentions', mentions }] } });
+    assert.deepEqual((await view(host!.id)).badges, ['verified', 'press']);
+    await patch(me, { page: doc });
+    assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page, saved.page);
+
+    // Чего схема не пропускает: свободная вёрстка, факт без источника, не-https, второй блок событий.
+    for (const blocks of [
+      [{ type: 'html', html: '<script>1</script>' }],
+      [{ type: 'facts', facts: [{ value: '20 лет', label: 'на сцене' }] }],
+      [{ type: 'links', links: [{ label: 'x', url: 'javascript:alert(1)' }] }],
+      [{ type: 'events' }, { type: 'events' }],
+    ]) assert.equal((await patch(me, { page: { blocks } })).status, 400, JSON.stringify(blocks));
+    assert.deepEqual((await view(host!.id)).page, saved.page, 'отказ ничего не меняет');
+
+    // Имя, пара фраз о себе и портрет — как мастера видят гости; возможность host_page для этого не нужна.
+    const about = (await (await patch(me, { name: '  Антон Сверчков ', summary: 'Вокалист и наставник. Уроки в Дананге и онлайн.' })).json()) as HostSelf;
+    assert.deepEqual([about.name, about.summary, about.has_avatar, about.photo_url], ['Антон Сверчков', 'Вокалист и наставник. Уроки в Дананге и онлайн.', false, 'https://t.me/i/userpic/320/page_master.jpg']);
+    assert.deepEqual([(await view(host!.id)).name, (await view(host!.id)).summary], [about.name, about.summary]);
+    assert.equal((await patch(me, { name: ' ' })).status, 400, 'пустое имя не принимаем');
+    const big = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#b8481f' } }).png().toBuffer();
+    const withPhoto = (await (await patch(me, { avatar_url: `data:image/png;base64,${big.toString('base64')}` })).json()) as HostSelf;
+    assert.ok(withPhoto.has_avatar && withPhoto.photo_url.startsWith(`${settings.publicUrl}/api/hosts/${host!.id}/avatar?v=`));
+    assert.equal((await view(host!.id)).photo_url, withPhoto.photo_url, 'гость видит тот же портрет');
+    const served = await app.request(`/hosts/${host!.id}/avatar`);
+    const meta = await sharp(Buffer.from(await served.arrayBuffer())).metadata();
+    assert.deepEqual([served.status, served.headers.get('content-type'), meta.width, meta.height, meta.format], [200, 'image/jpeg', 512, 512, 'jpeg'], 'портрет — квадрат 512, JPEG');
+    assert.deepEqual([(await patch(me, { avatar_url: 'data:image/png;base64,AAAA' })).status, (await patch(me, { avatar_url: 'https://example.com/me.jpg' })).status], [400, 400], 'не картинка и чужой адрес — отказ');
+    assert.equal((await (await patch(me, { name: 'Антон' })).json() as HostSelf).photo_url, withPhoto.photo_url, 'правка имени портрет не трогает');
+    const noPhoto = (await (await patch(me, { avatar_url: null })).json()) as HostSelf;
+    assert.deepEqual([noPhoto.has_avatar, noPhoto.photo_url, (await app.request(`/hosts/${host!.id}/avatar`)).status], [false, 'https://t.me/i/userpic/320/page_master.jpg', 404]);
+
+    // Предложения из разбора канала видит только сам организатор; на странице их нет, пока он их не добавил.
+    const found = { facts: [{ value: 'с 5 лет', label: 'на сцене', source_url: 'https://t.me/ayasverchkov' }], mentions: [{ title: 'Отзыв ученика', source_name: 'Дананг изнутри', source_url: 'https://t.me/ayasverchkov/20', quote: null, published_at: '2026-03-13' }] };
+    await db.update(hosts).set({ page_suggestions: found }).where(eq(hosts.id, host!.id));
+    assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page_suggestions, found);
+    assert.equal('page_suggestions' in (await view(host!.id)), false, 'гостю предложения не отдаём');
+    assert.deepEqual((await view(host!.id)).page, saved.page);
+    await db.update(hosts).set({ page_suggestions: { facts: 'мусор' } as never }).where(eq(hosts.id, host!.id));
+    assert.deepEqual(((await (await call(me, 'GET', '/me/host')).json()) as HostSelf).page_suggestions, { facts: [], mentions: [] }, 'негодная запись сборщика — как будто не разбирали');
+
+    // null возвращает страницу как у всех и отпускает адрес; не организатору — отказ.
+    const reset = (await (await patch(me, { page: null, slug: null })).json()) as HostSelf;
+    assert.deepEqual([reset.slug, reset.page, reset.page_customized, reset.url], [null, defaultHostPage(), false, `${settings.publicUrl}/hosts/${host!.id}`]);
+    assert.equal((await app.request('/hosts/anton-sverchkov')).status, 404, 'отпущенный адрес не открывается');
+    assert.equal((await patch(tma(G, `P${G}`), { slug: 'guest-page' })).status, 403);
+
+    // Документ в базе, который схема уже не принимает, страницу не роняет: рисуется обычная.
+    await db.update(hosts).set({ page: { blocks: [{ type: 'gone' }] } as never }).where(eq(hosts.id, host!.id));
+    assert.deepEqual((await view(host!.id)).page, defaultHostPage());
+  } finally {
+    settings.featuresOn = before;
   }
 });
 
@@ -1454,6 +1562,21 @@ test('переписка: бот пишет всё в базу, админ от�
   assert.equal(cake.host_id, mine!.id, 'товар на странице самого человека, а не владельца токена');
   const massage = await tool('person_practices_create', { ticket, title: 'Массаж спины', price: '500k за час' });
   assert.deepEqual([massage.host_id, massage.topic, massage.status], [mine!.id, 'другое', 'pending']);
+  // Человек просит словами поменять свою страницу: роль читает документ и возвращает его целиком. Без возможности — отказ.
+  assert.deepEqual(await tool('person_hosts_update_self', { ticket, page: { theme: 'night', blocks: [{ type: 'practices' }, { type: 'contact' }] } }), { error: 'feature_off' });
+  const onBefore = settings.featuresOn;
+  settings.featuresOn = [...onBefore, 'host_page'];
+  try {
+    const current = await tool('person_hosts_get_self', { ticket });
+    assert.deepEqual([current.host_id, current.page_customized, current.page.theme], [mine!.id, false, 'standard']);
+    const changed = await tool('person_hosts_update_self', { ticket, page: { ...current.page, theme: 'night', blocks: [...current.page.blocks].reverse() } });
+    assert.deepEqual([changed.page.theme, changed.page.blocks[0].type, changed.page_customized], ['night', 'photos', true]);
+    const invented = await mcp(admin, 'tools/call', { name: 'person_hosts_update_self', arguments: { ticket, page: { blocks: [{ type: 'facts', facts: [{ value: '20 лет', label: 'на сцене' }] }] } } });
+    assert.equal(invented.isError, true, 'факт без источника роль не добавит: документ не проходит схему');
+    assert.equal((await tool('person_hosts_get_self', { ticket })).page.theme, 'night', 'отказ ничего не меняет');
+  } finally {
+    settings.featuresOn = onBefore;
+  }
   const view = (await (await call(tma(71, 'Аня'), 'GET', `/events/${made.event.id}`)).json()) as EventView;
   assert.deepEqual([view.event.name, view.is_host], ['Йога на рассвете', true], 'событие принадлежит человеку, а не владельцу токена');
   settings.supportKey = '';
@@ -2002,7 +2125,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, name: 'Лена', summary: null, photo_url: 'https://t.me/i/userpic/320/fb_master.jpg', has_avatar: false, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, slug: null, page: defaultHostPage(), page_customized: false, page_suggestions: { facts: [], mentions: [] }, url: (await page()).url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);
@@ -3420,9 +3543,9 @@ test('парность: у каждого инструмента MCP есть м
     events_ticket_types_delete: 'DELETE /ticket-types/:id',
     ...ADMIN_PAIRS,
   };
-  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create'];
+  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create', 'person_hosts_get_self', 'person_hosts_update_self'];
   const REST_ONLY = [
-    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
+    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'GET /hosts/:id/avatar', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
     'POST /admin/accounts/:id/login',
@@ -3798,7 +3921,7 @@ test('безопасность: чужой контакт не даёт прав
   const rpc = async (auth: string, method: string, params?: object) => (await (await call(auth, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params })).json()) as any;
   const names = async (auth: string) => ((await rpc(auth, 'tools/list')).result.tools as { name: string }[]).map((t) => t.name).sort();
   const role = `Bearer ${await issueToken(db, await uid(70), { scope: 'support' })}`;
-  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
+  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_hosts_get_self', 'person_hosts_update_self', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
   assert.deepEqual(await names(`Bearer ${await issueToken(db, await uid(70), { scope: 'catalog' })}`), ['collected_events_list', 'hosts_list', 'products_get', 'products_list', 'search']);
   const denied = await rpc(role, 'tools/call', { name: 'admin_users_search', arguments: {} });
   assert.ok(denied.error || denied.result.isError, 'инструмент команды токену роли не отвечает');

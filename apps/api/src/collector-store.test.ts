@@ -174,7 +174,12 @@ test('сборщик: организаторы, их услуги и фото', 
   assert.equal((await store.stalePhotos(7, 5)).length, 0);
 
   // Пересмотр профилей: только что собранный не трогаем; мастер из чата (offers) ни разу не смотрен — первый в очереди.
-  assert.deepEqual((await store.staleProfiles(7, 5)).map((h: any) => [h.username, Number(h.telegram_id), h.has_summary]), [['boris', 501, false]]);
+  assert.deepEqual((await store.staleProfiles(7, 5)).map((h: any) => [h.username, Number(h.telegram_id), h.has_summary, h.has_page]), [['boris', 501, false, false]]);
+  // Предложения для страницы из разбора канала: пишутся рядом, саму страницу организатора не трогают.
+  const suggestions = { facts: [{ value: 'с 2022', label: 'ведёт йогу', source_url: 'https://t.me/anna_channel/2' }], mentions: [] };
+  await store.savePageSuggestions(500, suggestions);
+  const [suggested] = await sql`select page, page_suggestions from hosts where telegram_id = 500`;
+  assert.deepEqual([suggested!.page, suggested!.page_suggestions], [null, suggestions]);
   await sql`update hosts set profiled_at = now() - interval '8 days', name = 'Анна (правка команды)' where telegram_id = 500`;
   assert.deepEqual((await store.staleProfiles(7, 1)).map((h: any) => h.username), ['boris'], 'сначала несмотренные');
   await store.refreshHost({ telegram_id: 500, bio: 'йога и пилатес', channel: null, summary: 'новая' });
