@@ -32,7 +32,7 @@ const KINDS = `Event kind is a visual template: ${Object.entries(TEMPLATES).map(
 
 // Что доступно токену с областью действия (роли Hermes, с которыми говорят посторонние): только эти инструменты.
 // Ограничение живёт здесь, на сервере, а не в конфиге роли: украденный токен роли не открывает ни переписку, ни админку.
-const PERSON_TOOLS = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create'];
+const PERSON_TOOLS = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create', 'person_hosts_get_self', 'person_hosts_update_self'];
 const SCOPE_TOOLS: Record<TokenScope, Set<string>> = {
   support: new Set(['collected_events_list', 'topics_list', 'hosts_list', 'products_list', 'products_get', 'search', ...PERSON_TOOLS]),
   catalog: new Set(['collected_events_list', 'hosts_list', 'products_list', 'products_get', 'search']),
@@ -370,6 +370,16 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
       title: 'Add a service for the person', shape: { ticket, ...PracticeCreateInput.shape },
       description: `${PRACTICES_CREATE} The service is the person's: it goes to their page, the daily limit is theirs.`,
     }, async ({ ticket: t, ...input }) => createPractice(db, await person(t), input));
+
+    tool('person_hosts_get_self', {
+      title: 'The person\'s own page', readOnly: true, shape: { ticket },
+      description: `The organizer page of the person: \`url\` — its address, \`slug\` — the short address if taken, \`page\` — the document it is drawn from (look and blocks in order), \`page_customized\` — whether they changed it. Read it before changing the page. ${NOT_HOST}`,
+    }, async (a) => pf.getHostSelf(db, await person(a.ticket)));
+
+    tool('person_hosts_update_self', {
+      title: 'Change the person\'s own page', shape: { ticket, ...HostSelfUpdateInput.shape },
+      description: `Change the person's organizer page in their own words («сделай темнее», «подними расписание наверх», «добавь ссылку на сайт»): read the current \`page\` with person_hosts_get_self, change only what they asked and send the whole document back. \`theme\`: standard, sand, night, mint; \`font\`: standard, serif, display; \`shape\`: sharp, soft, round; \`tint_color\` — #rrggbb or null. Blocks are shown in the order of \`blocks\`; live blocks (\`contact\`, \`events\`, \`practices\`, \`products\`, \`feedback\`, \`photos\`) take their data from the catalogue — one of each; \`text\` and \`links\` carry what the person wrote. Keep \`facts\` and \`mentions\` exactly as they are or remove them: never add or reword them, and never invent links, quotes or numbers — a link goes in only if the person gave its address. \`slug\` — short address yaswami.com/<slug>, only if they asked for one. Errors: feature_off — setting up the page is not enabled for this person yet: say the team can enable it; slug_taken — that address belongs to someone else, offer another; invalid_input. ${NOT_HOST}`,
+    }, async ({ ticket: t, ...input }) => pf.updateHostSelf(db, await person(t), input));
 
     // --- События Ясвами (admin/events.ts): любое событие, от имени его организатора и по его правилам
     tool('admin_events_list', {

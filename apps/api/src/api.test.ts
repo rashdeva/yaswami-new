@@ -1536,6 +1536,21 @@ test('переписка: бот пишет всё в базу, админ от�
   assert.equal(cake.host_id, mine!.id, 'товар на странице самого человека, а не владельца токена');
   const massage = await tool('person_practices_create', { ticket, title: 'Массаж спины', price: '500k за час' });
   assert.deepEqual([massage.host_id, massage.topic, massage.status], [mine!.id, 'другое', 'pending']);
+  // Человек просит словами поменять свою страницу: роль читает документ и возвращает его целиком. Без возможности — отказ.
+  assert.deepEqual(await tool('person_hosts_update_self', { ticket, page: { theme: 'night', blocks: [{ type: 'practices' }, { type: 'contact' }] } }), { error: 'feature_off' });
+  const onBefore = settings.featuresOn;
+  settings.featuresOn = [...onBefore, 'host_page'];
+  try {
+    const current = await tool('person_hosts_get_self', { ticket });
+    assert.deepEqual([current.host_id, current.page_customized, current.page.theme], [mine!.id, false, 'standard']);
+    const changed = await tool('person_hosts_update_self', { ticket, page: { ...current.page, theme: 'night', blocks: [...current.page.blocks].reverse() } });
+    assert.deepEqual([changed.page.theme, changed.page.blocks[0].type, changed.page_customized], ['night', 'photos', true]);
+    const invented = await mcp(admin, 'tools/call', { name: 'person_hosts_update_self', arguments: { ticket, page: { blocks: [{ type: 'facts', facts: [{ value: '20 лет', label: 'на сцене' }] }] } } });
+    assert.equal(invented.isError, true, 'факт без источника роль не добавит: документ не проходит схему');
+    assert.equal((await tool('person_hosts_get_self', { ticket })).page.theme, 'night', 'отказ ничего не меняет');
+  } finally {
+    settings.featuresOn = onBefore;
+  }
   const view = (await (await call(tma(71, 'Аня'), 'GET', `/events/${made.event.id}`)).json()) as EventView;
   assert.deepEqual([view.event.name, view.is_host], ['Йога на рассвете', true], 'событие принадлежит человеку, а не владельцу токена');
   settings.supportKey = '';
@@ -3502,7 +3517,7 @@ test('парность: у каждого инструмента MCP есть м
     events_ticket_types_delete: 'DELETE /ticket-types/:id',
     ...ADMIN_PAIRS,
   };
-  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create'];
+  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create', 'person_hosts_get_self', 'person_hosts_update_self'];
   const REST_ONLY = [
     'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
@@ -3880,7 +3895,7 @@ test('безопасность: чужой контакт не даёт прав
   const rpc = async (auth: string, method: string, params?: object) => (await (await call(auth, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params })).json()) as any;
   const names = async (auth: string) => ((await rpc(auth, 'tools/list')).result.tools as { name: string }[]).map((t) => t.name).sort();
   const role = `Bearer ${await issueToken(db, await uid(70), { scope: 'support' })}`;
-  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
+  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_hosts_get_self', 'person_hosts_update_self', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
   assert.deepEqual(await names(`Bearer ${await issueToken(db, await uid(70), { scope: 'catalog' })}`), ['collected_events_list', 'hosts_list', 'products_get', 'products_list', 'search']);
   const denied = await rpc(role, 'tools/call', { name: 'admin_users_search', arguments: {} });
   assert.ok(denied.error || denied.result.isError, 'инструмент команды токену роли не отвечает');
