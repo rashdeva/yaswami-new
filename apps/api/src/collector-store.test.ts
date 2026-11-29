@@ -418,3 +418,13 @@ test('сборщик: товары мастеров — источники, ма
   await sql`delete from sources`;
   await sql`delete from hosts where id in (${melody!.id}, ${olga.id})`;
 });
+
+test('сборщик: сброс отметок каналов организаторов — только каналы с организатором', async () => {
+  await sql`insert into hosts (telegram_id, username, name) values (777, 'poh010b', 'Natalia S')`;
+  await sql`insert into sources (channel, city_id, host_id) values ('stretching_ns', 'danang', (select id from hosts where telegram_id = 777))`;
+  await store.saveCursor('stretching_ns', 211);
+  await store.saveCursor('danang', 50);
+  assert.deepEqual(await store.rewindHostSources(), ['stretching_ns']);
+  assert.equal((await store.cursors()).stretching_ns, undefined);
+  assert.equal((await store.cursors()).danang, 50);
+});

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createExtractor, createOfferExtractor, createPracticeClassifier, createProductExtractor, createSearchMatcher, createSummarizer, createTopicProposer, looksLikeEvent, mergeEvents, pairEvents } from '@yaswami/extract';
+import { createExtractor, createOfferExtractor, createPracticeClassifier, createProductExtractor, createSearchMatcher, createSummarizer, createTopicProposer, looksLikeEvent, looksLikeRecurring, mergeEvents, pairEvents } from '@yaswami/extract';
 import { connect, goneReason, loadPeers, newPeers, downloadCover, photoFits, downloadPhotos, downloadVideos, fetchAlbum, fetchChatAnnouncements, fetchPosts, toStats } from './mtproto.mjs';
 import { refreshOld } from './refresh.mjs';
 import { createBucket } from './bucket.mjs';
@@ -33,6 +33,13 @@ if (!instagram) console.log('Instagram выключен: нужен APIFY_TOKEN'
 if (!bucket) console.log('Фото и видео анонсов не сохраняются: нужны S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY и MEDIA_PUBLIC_URL');
 const llmPauseMs = Number(env.LLM_PAUSE_MS ?? 4500); // ≈13 запросов в минуту при лимите 15
 const maxAgeMs = Number(env.MAX_AGE_DAYS ?? 14) * 86_400_000; // старые публикации в ИИ не отправляем
+// Расписание регулярного занятия действует, пока его не сменили (ADR-0015): такую публикацию разбираем и постарше.
+const recurringAgeMs = Number(env.RECURRENCE_LOOKBACK_DAYS ?? 45) * 86_400_000;
+/** Идёт ли публикация в ИИ: свежая и похожа на анонс — или постарше, но похожа на расписание по дням недели. */
+const isCandidate = ({ published_at, text }) => {
+  const age = Date.now() - new Date(published_at);
+  return (age < maxAgeMs && looksLikeEvent(text)) || (age < recurringAgeMs && looksLikeRecurring(text));
+};
 const pollMinutes = Number(env.POLL_MINUTES ?? 15);
 // Разбор анонса — свой на каждый город источника: ИИ знает название города и пишет время в его часовом поясе.
 const extractors = new Map();
@@ -330,7 +337,7 @@ async function pollChannel(source, known, trusted) {
     .sort((a, b) => a.announcement.number - b.announcement.number);
   for (const { announcement, album } of fresh) {
     if (source.off) break;
-    const candidate = Date.now() - new Date(announcement.published_at) < maxAgeMs && looksLikeEvent(announcement.text);
+    const candidate = isCandidate(announcement);
     // Фото качаем только для кандидатов: их видит ИИ (афиша) и, если событие новое, они уходят в бакет.
     const photos = candidate ? await downloadPhotos(userbot, album) : [];
     const events = candidate ? await saveEvents(source, announcement, photos, () => saveMedia(announcement, photos, album), known, trusted) : 0;
@@ -348,7 +355,8 @@ async function pollChannel(source, known, trusted) {
  */
 async function saveEvents(source, announcement, photos, upload, known, trusted, cover = null) {
   const { channel, host_username, city_id, city, timezone } = source;
-  const events = await extractFor({ city, timezone })({ ...announcement, images: photos.slice(0, 1).map((p) => p.data) }); // ИИ — только первое фото: афиша обычно первая, остальные стоят токенов зря
+  // Регулярное занятие ИИ уже развернул в отдельные события на ближайшие недели (ADR-0015).
+  const events = await extractFor({ city, timezone })({ ...announcement, host_username, images: photos.slice(0, 1).map((p) => p.data) }); // ИИ — только первое фото: афиша обычно первая, остальные стоят токенов зря
   await sleep(llmPauseMs); // бесплатный уровень Gemini считает запросы в минуту
   // Считаем только состоявшийся разбор: сбой ИИ (квота, перегрузка) бросает выше и источник не штрафует.
   if (await store.countParse(channel, events.length > 0, SOURCE_EMPTY_PARSES)) {
@@ -429,7 +437,7 @@ async function pollInstagram(known, trusted) {
     try {
       for (const { post, announcement } of fresh) {
         if (source.off) break;
-        const candidate = Date.now() - new Date(announcement.published_at) < maxAgeMs && looksLikeEvent(announcement.text);
+        const candidate = isCandidate(announcement);
         // Фото — только кандидатам, ролик — только когда из публикации появилось новое событие.
         const photos = candidate ? await downloadInstagram(post, 'photo') : [];
         const upload = async () => uploadMedia(`instagram/${announcement.id}`, [...photos, ...await downloadInstagram(post, 'video')]);

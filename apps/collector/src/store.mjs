@@ -255,6 +255,14 @@ export function createStore(url) {
       const rows = await sql`select channel, last_number from collector_cursors`;
       return Object.fromEntries(rows.map((r) => [r.channel, r.last_number]));
     },
+    /**
+     * Отметки каналов организаторов (у источника указан Host) — сбросить: следующий проход перечитает их последние
+     * публикации и найдёт расписания постарше MAX_AGE_DAYS (ADR-0015, rewind-hosts.mjs). Возвращает каналы.
+     */
+    rewindHostSources: async () => (await sql`
+      delete from collector_cursors c using sources s
+      where lower(s.channel) = lower(c.channel) and s.host_id is not null and s.channel not like 'instagram:%'
+      returning c.channel`).map((r) => r.channel),
     saveCursor: (channel, number) => sql`
       insert into collector_cursors (channel, last_number) values (${channel}, ${number})
       on conflict (channel) do update set last_number = excluded.last_number`,
