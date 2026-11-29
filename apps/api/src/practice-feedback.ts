@@ -7,7 +7,7 @@
 import { and, desc, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { AdminHostFeedback, HostFeedbackUpdateInput, HostSelf, HostSelfUpdateInput, MessageMedia, Practice, User } from '@yaswami/core';
-import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, mediaExt } from '@yaswami/core';
+import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, hostPagePath, mediaExt } from '@yaswami/core';
 import { bucket } from './bucket.ts';
 import { telegramIdOf, userIdByTelegram } from './auth.ts';
 import type { Ctx } from './audit.ts';
@@ -17,7 +17,7 @@ import { hosts, practiceFeedback, practices, practiceSignups, users } from './db
 import { hostFeedbackUrl } from './feedback.ts';
 import { alertTeam } from './inbox.ts';
 import { notify, sendCard } from './notifications.ts';
-import { AppError, getHost } from './services.ts';
+import { AppError, assertFeature, getHost, hostPageOf } from './services.ts';
 import { settings } from './settings.ts';
 import { bot } from './telegram.ts';
 
@@ -226,7 +226,10 @@ async function ownHost(db: Db, actor: User) {
   return host;
 }
 
-const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
+const toHostSelf = (h: Pick<typeof hosts.$inferSelect, 'id' | 'feedback_bonus' | 'slug' | 'page'>): HostSelf => ({
+  host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
+  slug: h.slug, page: hostPageOf(h), page_customized: h.page != null, url: `${settings.publicUrl}${hostPagePath(h)}`,
+});
 
 /** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));
@@ -234,9 +237,24 @@ export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toH
 /** Мастер правит свой профиль: что он даёт гостю за отзыв. Обещание исполняет он сам — мы его только показываем. */
 export async function updateHostSelf(db: Db, actor: User, input: HostSelfUpdateInput): Promise<HostSelf> {
   const host = await ownHost(db, actor);
-  const [saved] = await db.update(hosts).set({ feedback_bonus: input.feedback_bonus }).where(eq(hosts.id, host.id)).returning();
+  // Свою страницу (короткий адрес и документ) настраивает тот, кому открыта возможность; обещание за отзыв — любой мастер.
+  if (input.slug !== undefined || input.page !== undefined) assertFeature(actor, 'host_page');
+  const set = {
+    ...(input.feedback_bonus !== undefined ? { feedback_bonus: input.feedback_bonus } : {}),
+    ...(input.slug !== undefined ? { slug: input.slug } : {}),
+    ...(input.page !== undefined ? { page: input.page } : {}),
+  };
+  if (!Object.keys(set).length) return toHostSelf(host);
+  // Занятость адреса решает уникальный индекс, а не проверка перед записью: двое не займут один адрес одновременно.
+  const [saved] = await db.update(hosts).set(set).where(eq(hosts.id, host.id)).returning().catch((e: unknown) => {
+    if (isUniqueViolation(e)) throw new AppError('slug_taken', 409);
+    throw e;
+  });
   return toHostSelf(saved!);
 }
+
+const isUniqueViolation = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && ((e as { code?: string }).code === '23505' || isUniqueViolation((e as { cause?: unknown }).cause));
 
 /**
  * Сводка мастеру: новые и изменённые отзывы на его услуги одним сообщением, когда `feedbackSettleMs` по ним тихо.

@@ -8,7 +8,7 @@ import type {
   TicketTypeCreateInput, TicketTypeUpdateInput, User, UserSelfUpdateInput, VisitInput,
 } from '@yaswami/core';
 import type { CollectedEvent } from '@yaswami/core';
-import { ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
+import { defaultHostPage, HostPage, hostPagePath, HostPageSlug, ADDRESS_MAX, collectedSlug, externalEventColumns, extractedOf, Feature, hostPhotoSourceUrl, nearbyCityIds, normalUsername, collectedPath, collectedSignupUrl, popularIds, practiceSignupUrl, PRODUCT_CATEGORY_SLUGS, PRODUCT_TTL_DAYS, productContactUrl, DESCRIPTION_MAX, NAME_MAX, rsvp, serviceCategoryBySlug, ticketTypeRemovalError, TOPIC_GUIDES } from '@yaswami/core';
 import { afterCommit } from './audit.ts';
 // Цикл с auth.ts безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { telegramIdOf } from './auth.ts';
@@ -577,7 +577,7 @@ function toHostListItem(h: HostRecord, all: Practice[], eventTopics: (string | u
   if (!practices.length && !eventTopics.length && !sells && !always) return null;
   const mentioned = new Set([...practices.map((p) => p.topic), ...eventTopics]);
   return {
-    ...hostCard(h), id: h.id, username: h.username, contact_url: `https://t.me/${h.username}`, url: `${settings.publicUrl}/hosts/${h.id}`,
+    ...hostCard(h), id: h.id, username: h.username, contact_url: `https://t.me/${h.username}`, url: `${settings.publicUrl}${hostPagePath(h)}`,
     topics: Object.keys(TOPIC_GUIDES).filter((t) => mentioned.has(t)), practices, upcoming_count: eventTopics.length,
     feedback, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
   };
@@ -603,13 +603,15 @@ export async function listHosts(db: Db, { city_id = settings.defaultCityId }: Ci
 
 /** Страница организатора: профиль, Practice, товары, фото сообщества и предстоящие события. */
 export async function getHost(db: Db, id: string): Promise<HostItem> {
-  if (!UUID.test(id)) throw new AppError('not_found', 404);
-  const [h] = await db.select().from(hosts).where(eq(hosts.id, id));
+  // `id` — id организатора или короткий адрес его страницы (`slug`): по нему страница открывается с yaswami.com/<slug>.
+  const bySlug = !UUID.test(id);
+  if (bySlug && !HostPageSlug.safeParse(id).success) throw new AppError('not_found', 404);
+  const [h] = await db.select().from(hosts).where(bySlug ? eq(hosts.slug, id.toLowerCase()) : eq(hosts.id, id));
   const sold = h ? await db.select().from(products).where(and(eq(products.host_id, h.id), liveProduct)).orderBy(desc(products.posted_at), desc(products.id)) : [];
   const item = h && toHostListItem(h, (await practicesByHost(db, h.id)).get(h.id) ?? [], (await upcomingTopicsByHost(db, h.username)).get(h.username) ?? [], (await hostFeedbackSummaries(db, [h.id])).get(h.id), sold.length > 0, true);
   if (!item) throw new AppError('not_found', 404);
   const rows = await collectedWithCover(db).where(and(notStarted, published, eq(events.telegram_username, h!.username))).orderBy(asc(events.start_at));
-  return { ...item, photos: hostPhotos(h!), events: rows.map(toCollectedItem), products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id) };
+  return { ...item, photos: hostPhotos(h!), events: rows.map(toCollectedItem), products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id), slug: h!.slug, page: hostPageOf(h!) };
 }
 
 // --- Товары мастеров (Product в CONTEXT.md). Пишет их сборщик; здесь — что видит гость.
@@ -765,7 +767,13 @@ export const featuresOf = (actor: Pick<User, 'features'>): Feature[] =>
   Feature.options.filter((f) => settings.featuresOn.includes(f) || actor.features.includes(f));
 
 /** Отказ, если возможность человеку не открыта. Единственное место, где это решается: REST, MCP и бот идут через сервис. */
-function assertFeature(actor: User, feature: Feature) {
+/**
+ * Документ страницы организатора: сохранённый — через схему (новые поля блоков получают значения по умолчанию),
+ * иначе страница как у всех. Документ, который схема уже не принимает, не роняет страницу: рисуем обычную.
+ */
+export const hostPageOf = (h: Pick<HostRecord, 'page'>): HostPage => (h.page ? HostPage.safeParse(h.page).data : undefined) ?? defaultHostPage();
+
+export function assertFeature(actor: User, feature: Feature) {
   if (!featuresOf(actor).includes(feature)) throw new AppError('feature_off', 403);
 }
 

@@ -2,6 +2,7 @@
 // только `feedback_email` — письмо с вопросом после события; ни ресурса отзывов, ни оценки организатора в API нет.
 // Имена — наши, в пару к отзывам на событие (`feedback` у события, `event_feedback`).
 import * as z from 'zod';
+import { HostPage, HostPageSlug } from './host-pages.ts';
 
 /** Сколько оценок нужно, чтобы показать среднюю: одна оценка — это мнение одного человека, а не репутация. */
 export const FEEDBACK_AVERAGE_MIN = 3;
@@ -58,10 +59,15 @@ export interface HostFeedbackEntry {
   updated_at: Date;
 }
 
-/** Правка своего профиля организатора самим мастером. Пока одно поле: что он даёт гостю за отзыв; null — убрать. */
+/**
+ * Правка своего профиля организатора самим мастером; меняется только переданное. `feedback_bonus` — что он даёт гостю
+ * за отзыв; `slug` и `page` — короткий адрес и документ его страницы (ADR-0015), открыты возможностью `host_page`.
+ */
 export const HostSelfUpdateInput = z.object({
-  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable()
+  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable().optional()
     .describe('What the organizer gives a guest for leaving feedback, in their own words ("−10% на следующий визит"); null removes it. The organizer honours it themselves: the service does not check or pay it'),
+  slug: HostPageSlug.nullable().optional().describe('Short address of their page, yaswami.com/<slug>; null releases it'),
+  page: HostPage.nullable().optional().describe('The page document: look (`theme`, `font`, `shape`, `tint_color`) and `blocks` in order; null returns the default page'),
 });
 export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
 
@@ -70,6 +76,10 @@ export interface HostSelf {
   host_id: string;
   feedback_bonus: string | null;
   feedback_url: string;
+  slug: string | null; // короткий адрес страницы; null — не занят
+  page: HostPage; // документ страницы; у ненастроенной — defaultHostPage()
+  page_customized: boolean; // организатор менял страницу сам
+  url: string; // адрес его страницы: короткий, если занят
 }
 
 /** Отзыв на услугу глазами команды: любой, и без ответа тоже. */
