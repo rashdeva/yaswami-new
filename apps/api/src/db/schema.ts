@@ -268,6 +268,7 @@ export const hosts = pgTable(
     // Модерация (HOST_STATUSES): новые — pending; отклонённый не виден целиком. Что он ведёт без даты — в таблице practices.
     status: text().$type<HostStatus>().notNull().default('pending'),
     feedback_bonus: text(), // что мастер обещает гостю за отзыв, его словами (hosts_update_self)
+    avatar_at: at('avatar_at'), // когда мастер загрузил свой портрет; сам файл — в host_avatars
     slug: text().unique(), // короткий адрес страницы (HostPageSlug): yaswami.com/<slug>
     page: jsonb().$type<HostPage>(), // документ страницы (ADR-0016); читается через HostPage.parse
     // Что предлагает добавить разбор канала (сборщик, packages/extract/src/page.ts); null — канал ещё не разбирали.
@@ -285,6 +286,13 @@ export const hosts = pgTable(
 );
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+// Портрет, который мастер загрузил сам: JPEG 512×512, десятки килобайт, прямо в базе (как аватары, ADR-0003). Отдельной
+// таблицей, чтобы байты не ездили с каждой выборкой организаторов. Время правки — hosts.avatar_at: оно стоит в адресе.
+export const hostAvatars = pgTable('host_avatars', {
+  host_id: uuid().primaryKey().references(() => hosts.id, { onDelete: 'cascade' }),
+  data: bytea().notNull(),
+});
 
 // Фото, которые храним у себя, — прямо в базе (ADR-0003). Только превью: JPEG ~320px, десятки килобайт, без оригиналов.
 // У пользователя фото одно (его аватар в Telegram). Фото сообщества организатора — в бакете, адресами в hosts.photos.

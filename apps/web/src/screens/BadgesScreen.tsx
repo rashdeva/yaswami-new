@@ -11,7 +11,7 @@ export function BadgesScreen({ hostId, onBack }: { hostId: string; onBack: (() =
   return (
     <>
       <div className="hero nb">
-        {onBack && <button className="back" onClick={onBack}>← Профиль</button>}
+        {onBack && <button className="back" onClick={onBack}>← Настройки</button>}
         <small>Их видят гости на вашей странице</small>
         <h1>Значки: {host.badges.length} из {HOST_BADGES.length}</h1>
       </div>

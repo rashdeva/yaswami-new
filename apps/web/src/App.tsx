@@ -2,6 +2,7 @@
 import { Outlet, useCanGoBack, useLocation, useMatchRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { createContext, useContext, useState } from 'react';
 import type { CollectedEventItem, Event } from '@yaswami/core';
+import { RESERVED_SLUGS } from '@yaswami/core';
 import { tint } from './format.ts';
 import { useFeature } from './hooks/useFeature.ts';
 import { useMyEvents } from './hooks/useMyEvents.ts';
@@ -43,6 +44,7 @@ export function App() {
   const here = { includeSearch: false } as const; // ?signup, ?startapp в адресе маршрут не меняют
   const section = matchRoute({ to: '/events/$id/edit/$section', ...here });
   const edit = matchRoute({ to: '/events/$id/edit', ...here });
+  const slug = matchRoute({ to: '/$slug', ...here });
   const back = matchRoute({ to: '/e/$id', ...here }) || matchRoute({ to: '/s/$id', ...here }) || matchRoute({ to: '/d/$slug', ...here }) || matchRoute({ to: '/all', ...here }) || matchRoute({ to: '/my', ...here })
     ? () => void navigate({ to: '/' })
     // Организатор открывается и из события, и из услуг: «назад» — туда, откуда пришли; по прямой ссылке — в «Услуги».
@@ -52,6 +54,9 @@ export function App() {
       ? () => void navigate({ to: '/services' })
     : matchRoute({ to: '/my/settings', ...here })
       ? () => void navigate({ to: '/my' })
+    // Страница организатора и его значки настраиваются из настроек: «назад» — туда же.
+    : matchRoute({ to: '/my/page', ...here }) || matchRoute({ to: '/my/badges', ...here })
+      ? () => void navigate({ to: '/my/settings' })
     : matchRoute({ to: '/products/$id', ...here })
       ? () => void navigate({ to: '/products' })
     : section
@@ -62,7 +67,11 @@ export function App() {
           ? () => void navigate({ to: '/my' })
           : matchRoute({ to: '/add', ...here })
             ? () => void navigate({ to: addKind === 'product' ? '/products' : addKind === 'service' ? '/services' : hasEvents ? '/my' : '/' })
-            : null;
+            // Короткий адрес страницы организатора. Под шаблон подходит любой одиночный путь, поэтому разделы приложения
+            // (их имена заняты — RESERVED_SLUGS) отсекаем: у вкладок кнопки «назад» нет.
+            : slug && !(RESERVED_SLUGS as readonly string[]).includes(slug.slug)
+              ? canGoBack ? () => router.history.back() : () => void navigate({ to: '/' })
+              : null;
   useTelegramBack(back);
   const withTabBar = pathname === '/' || pathname === '/services' || pathname === '/products';
 

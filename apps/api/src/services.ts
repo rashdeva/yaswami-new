@@ -13,7 +13,7 @@ import { afterCommit } from './audit.ts';
 // Цикл с auth.ts безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { telegramIdOf } from './auth.ts';
 import type { Db, Tx } from './db/client.ts';
-import { apiTokens, cities, contacts, eventFeedback, events, guests, hosts, photos, practiceFeedback, practices, practiceSignups, products, sources, subscriptions, ticketTypes, userActivity, userIdentities, users, visits } from './db/schema.ts';
+import { apiTokens, cities, contacts, eventFeedback, events, guests, hostAvatars, hosts, photos, practiceFeedback, practices, practiceSignups, products, sources, subscriptions, ticketTypes, userActivity, userIdentities, users, visits } from './db/schema.ts';
 import { optimizeImage, photoUrl, saveCover, storedPhotoUrl } from './photos.ts';
 import { illustrator } from './support.ts';
 import { eventFeedbackView, hostFeedbackEntries, hostFeedbackSummaries, hostFeedbackUrl, NO_FEEDBACK } from './feedback.ts';
@@ -542,8 +542,19 @@ export async function getCollectedEvent(db: Db, slug: string, anyStatus = false)
 type HostRecord = typeof hosts.$inferSelect;
 const hostCard = (h: HostRecord): Omit<CollectedHost, 'photos'> => ({
   id: h.id, name: h.name, summary: h.summary, channel_url: h.channel && `https://t.me/${h.channel}`, instagram_handle: h.instagram_handle,
-  photo_url: `https://t.me/i/userpic/320/${h.username}.jpg`, confirmed: h.user_id !== null,
+  photo_url: hostPhotoUrl(h), confirmed: h.user_id !== null,
 });
+
+/** Портрет организатора: загруженный им самим (время правки в адресе — кэшируется навсегда), иначе фото из Telegram. */
+export const hostPhotoUrl = (h: Pick<HostRecord, 'id' | 'username' | 'avatar_at'>): string =>
+  h.avatar_at ? `${settings.publicUrl}/api/hosts/${h.id}/avatar?v=${h.avatar_at.getTime()}` : `https://t.me/i/userpic/320/${h.username}.jpg`;
+
+/** Байты портрета, который мастер загрузил сам; null — не загружал. */
+export async function getHostAvatar(db: Db, id: string): Promise<Buffer | null> {
+  if (!UUID.test(id)) return null;
+  const [row] = await db.select({ data: hostAvatars.data }).from(hostAvatars).where(eq(hostAvatars.host_id, id));
+  return row?.data ?? null;
+}
 /** Фото сообщества, новые сверху; лежат в бакете. Источник — telegram:<канал>/<публикация>: из него же ссылка на публикацию. */
 const hostPhotos = (h: HostRecord): CollectedHost['photos'] =>
   h.photos.slice(0, HOST_PHOTOS).map((p) => ({ url: p.url, source_url: hostPhotoSourceUrl(p.source) }));

@@ -335,15 +335,12 @@ function MyEvents() {
 function ProfilePage() {
   const navigate = useNavigate();
   const { me, canLogin, city } = useSession();
-  const canEditPage = useFeature('host_page');
   const { onBack, toast } = useShell();
   if (me === undefined) return <Spinner />;
   return (
     <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? null} city={city} toast={toast}
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
-      onEditPage={canEditPage ? () => void navigate({ to: '/my/page' }) : null}
-      onBadges={() => void navigate({ to: '/my/badges' })}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
@@ -354,12 +351,15 @@ const list = createRoute({ getParentRoute: () => app, path: '/my', component: Pr
 
 /** Настройки: город, темы, уведомления и выход. Открыты и гостю — ему город и вход. */
 function SettingsPage() {
+  const navigate = useNavigate();
   const { me, canLogin } = useSession();
+  const canEditPage = useFeature('host_page');
   const canCreate = useFeature('event_create');
   const { onBack } = useShell();
   const logout = useLogout();
   if (me === undefined) return <Spinner />;
-  return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
+  const hostPage = me?.host_id ? { onEditPage: canEditPage ? () => void navigate({ to: '/my/page' }) : null, onBadges: () => void navigate({ to: '/my/badges' }) } : null;
+  return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} hostPage={hostPage} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
 }
 const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settings', component: SettingsPage });
 

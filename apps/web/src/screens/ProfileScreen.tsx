@@ -1,10 +1,10 @@
 // Мой профиль: таким его видят другие — у организатора его страница (HostProfile), у остальных аватар и имя.
-// Справа сверху — «поделиться» (у организатора) и шестерёнка: город, темы, уведомления и выход — в настройках.
+// Справа сверху — «поделиться» (у организатора) и шестерёнка. За шестерёнкой — все настройки разом: как его видят гости
+// (портрет, имя, о себе), его страница и значки, город, темы, уведомления и выход. Под шапкой кнопок нет.
 // Ниже, `children`, — мои события у вошедшего.
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
 import type { CollectedEventItem, ProductItem } from '@yaswami/core';
-import { HOST_BADGES } from '@yaswami/core';
 import { Avatar } from '../components/Avatar.tsx';
 import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
@@ -24,10 +24,6 @@ interface Props {
   /** Кнопка «назад» на странице; null — её рисует Telegram. */
   onBack: (() => void) | null;
   onSettings: () => void;
-  /** Настроить свою страницу: адрес, оформление, блоки. null — возможность не открыта. */
-  onEditPage: (() => void) | null;
-  /** Все значки мастера: заработанные и закрытые. */
-  onBadges: () => void;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
@@ -35,7 +31,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onEditPage, onBadges, onOpenEvent, onOpenProduct, toast, children }: Props) {
+export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onOpenEvent, onOpenProduct, toast, children }: Props) {
   useViewed('profile_opened');
   useEffect(() => { document.title = 'Профиль — Я с вами'; }, []);
   const back = onBack && <button className="back" onClick={onBack}>← Все события</button>;
@@ -43,7 +39,7 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   return (
     <>
       {hostId ? (
-        <OwnHost id={hostId} city={city} back={back} settings={settings} onEditPage={onEditPage} onBadges={onBadges} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
+        <OwnHost id={hostId} city={city} back={back} settings={settings} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
           fallback={<Plain name={name} city={city} back={back} settings={settings} />} />
       ) : <Plain name={name} city={city} back={back} settings={settings} />}
 
@@ -76,16 +72,14 @@ interface OwnHostProps {
   city: string;
   back: ReactNode;
   settings: ReactNode;
-  onEditPage: (() => void) | null;
-  onBadges: () => void;
   fallback: ReactNode;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
 }
 
-/** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
-function OwnHost({ id, city, back, settings, onEditPage, onBadges, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
+/** Страница организатора — как её видят другие; «поделиться» и настройки — в шапке; её события — в «Моих событиях» ниже. */
+function OwnHost({ id, city, back, settings, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
@@ -95,12 +89,6 @@ function OwnHost({ id, city, back, settings, onEditPage, onBadges, fallback, onO
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
       tools={<><HeroButton icon="share" label="Поделиться профилем" onClick={share} />{settings}</>}
-      lead={(
-        <div className="profile-share">
-          <button className="cta alt" onClick={share}>Поделиться профилем</button>
-          {onEditPage && <button className="cta alt" onClick={onEditPage}>Настроить страницу</button>}
-          <button className="cta alt" onClick={onBadges}>Значки: {host.badges.length} из {HOST_BADGES.length}</button>
-        </div>
-      )} />
+      />
   );
 }

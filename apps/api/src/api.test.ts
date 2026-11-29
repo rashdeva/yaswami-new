@@ -611,6 +611,23 @@ test('страница Host: короткий адрес и документ и�
     ]) assert.equal((await patch(me, { page: { blocks } })).status, 400, JSON.stringify(blocks));
     assert.deepEqual((await view(host!.id)).page, saved.page, 'отказ ничего не меняет');
 
+    // Имя, пара фраз о себе и портрет — как мастера видят гости; возможность host_page для этого не нужна.
+    const about = (await (await patch(me, { name: '  Антон Сверчков ', summary: 'Вокалист и наставник. Уроки в Дананге и онлайн.' })).json()) as HostSelf;
+    assert.deepEqual([about.name, about.summary, about.has_avatar, about.photo_url], ['Антон Сверчков', 'Вокалист и наставник. Уроки в Дананге и онлайн.', false, 'https://t.me/i/userpic/320/page_master.jpg']);
+    assert.deepEqual([(await view(host!.id)).name, (await view(host!.id)).summary], [about.name, about.summary]);
+    assert.equal((await patch(me, { name: ' ' })).status, 400, 'пустое имя не принимаем');
+    const big = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#b8481f' } }).png().toBuffer();
+    const withPhoto = (await (await patch(me, { avatar_url: `data:image/png;base64,${big.toString('base64')}` })).json()) as HostSelf;
+    assert.ok(withPhoto.has_avatar && withPhoto.photo_url.startsWith(`${settings.publicUrl}/api/hosts/${host!.id}/avatar?v=`));
+    assert.equal((await view(host!.id)).photo_url, withPhoto.photo_url, 'гость видит тот же портрет');
+    const served = await app.request(`/hosts/${host!.id}/avatar`);
+    const meta = await sharp(Buffer.from(await served.arrayBuffer())).metadata();
+    assert.deepEqual([served.status, served.headers.get('content-type'), meta.width, meta.height, meta.format], [200, 'image/jpeg', 512, 512, 'jpeg'], 'портрет — квадрат 512, JPEG');
+    assert.deepEqual([(await patch(me, { avatar_url: 'data:image/png;base64,AAAA' })).status, (await patch(me, { avatar_url: 'https://example.com/me.jpg' })).status], [400, 400], 'не картинка и чужой адрес — отказ');
+    assert.equal((await (await patch(me, { name: 'Антон' })).json() as HostSelf).photo_url, withPhoto.photo_url, 'правка имени портрет не трогает');
+    const noPhoto = (await (await patch(me, { avatar_url: null })).json()) as HostSelf;
+    assert.deepEqual([noPhoto.has_avatar, noPhoto.photo_url, (await app.request(`/hosts/${host!.id}/avatar`)).status], [false, 'https://t.me/i/userpic/320/page_master.jpg', 404]);
+
     // Предложения из разбора канала видит только сам организатор; на странице их нет, пока он их не добавил.
     const found = { facts: [{ value: 'с 5 лет', label: 'на сцене', source_url: 'https://t.me/ayasverchkov' }], mentions: [{ title: 'Отзыв ученика', source_name: 'Дананг изнутри', source_url: 'https://t.me/ayasverchkov/20', quote: null, published_at: '2026-03-13' }] };
     await db.update(hosts).set({ page_suggestions: found }).where(eq(hosts.id, host!.id));
@@ -2108,7 +2125,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, slug: null, page: defaultHostPage(), page_customized: false, page_suggestions: { facts: [], mentions: [] }, url: (await page()).url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, name: 'Лена', summary: null, photo_url: 'https://t.me/i/userpic/320/fb_master.jpg', has_avatar: false, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, slug: null, page: defaultHostPage(), page_customized: false, page_suggestions: { facts: [], mentions: [] }, url: (await page()).url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);
@@ -3528,7 +3545,7 @@ test('парность: у каждого инструмента MCP есть м
   };
   const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create', 'person_hosts_get_self', 'person_hosts_update_self'];
   const REST_ONLY = [
-    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
+    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'GET /hosts/:id/avatar', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
     'POST /admin/accounts/:id/login',

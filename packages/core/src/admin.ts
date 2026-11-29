@@ -137,6 +137,7 @@ export interface Host {
   summary: string | null;
   status: HostStatus;
   feedback_bonus: string | null; // что мастер обещает гостю за отзыв; пишет сам мастер (hosts_update_self), команда может убрать
+  avatar_at: Date | null; // когда мастер загрузил свой портрет (host_avatars); null — показываем фото из Telegram
   slug: string | null; // короткий адрес страницы: yaswami.com/<slug>; имя — как у календаря в Luma. null — не занят
   page: HostPage | null; // документ страницы (ADR-0016); null — организатор её не настраивал, рисуется defaultHostPage()
   page_suggestions: HostPageSuggestions | null; // что разбор канала предлагает добавить на страницу; null — канал ещё не разбирали
