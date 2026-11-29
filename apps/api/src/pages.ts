@@ -1,7 +1,7 @@
 // Страницы, которые сервер отдаёт уже с содержимым: витрина и собранное событие. Поисковик и человек с медленной
 // сетью видят текст сразу; затем то же место занимает приложение (apps/web) и берёт данные из <script id="initial">.
 import type { CollectedEventItem } from '@yaswami/core';
-import { collectedDay, collectedDayKey, collectedIsPast, collectedPath, collectedTime, collectedWhen, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedDay, collectedDayKey, collectedIsPast, collectedPath, collectedTime, eventWhen, TOPIC_GUIDES } from '@yaswami/core';
 
 export interface Page {
   status: 200 | 404;
@@ -45,10 +45,10 @@ export function eventPage(e: CollectedEventItem, publicUrl: string, city: string
   const p = (text?: string | null) => (text ? `<p>${esc(text)}</p>` : '');
   return {
     status: 200,
-    title: `${e.title} — ${collectedWhen(e.starts_at)}, ${city}`,
-    description: short([collectedWhen(e.starts_at), where, e.price, e.description].filter(Boolean).join('. '), 200),
+    title: `${e.title} — ${eventWhen(e)}, ${city}`,
+    description: short([eventWhen(e), where, e.price, e.description].filter(Boolean).join('. '), 200),
     canonical,
-    body: `<main><h1>${esc(e.title)}</h1><p>${esc(collectedWhen(e.starts_at))}</p>${where && `<p>${esc(where)}</p>`}${
+    body: `<main><h1>${esc(e.title)}</h1><p>${esc(eventWhen(e))}</p>${where && `<p>${esc(where)}</p>`}${
       e.price ? `<p>${esc(e.price)}</p>` : ''}<p>${esc(e.description)}</p>${e.what_happens?.length ? `<ol>${e.what_happens.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${
       p(e.for_whom)}${p(e.takeaway)}${guide ? `<h2>${esc(e.topic!)} — что это</h2>${p(guide.what)}${p(guide.why)}${p(guide.first)}${p(guide.not_for)}` : ''}<p><a href="/">Все события · ${esc(city)}</a></p></main>`,
     initial: { event: e },

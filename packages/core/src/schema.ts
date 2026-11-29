@@ -129,6 +129,22 @@ export const CollectedMedia = z.object({
 });
 export type CollectedMedia = z.infer<typeof CollectedMedia>;
 
+/** Дни недели — коды BYDAY из iCalendar (RFC 5545), с понедельника. */
+export const WEEKDAYS = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+const wallTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM');
+
+/**
+ * Расписание регулярного события (ADR-0015): по каким дням недели и в какое время оно проходит. Время — на стене
+ * часового пояса события. `until` — последний день, если организатор его назвал («расписание на октябрь»).
+ * В Luma повторяющихся событий в API нет — поле наше.
+ */
+export const Recurrence = z.object({
+  slots: z.array(z.object({ weekday: z.enum(WEEKDAYS), start: wallTime, end: wallTime.nullable() })).min(1).max(14),
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+});
+export type Recurrence = z.infer<typeof Recurrence>;
+
 export const Event = z.object({
   id: z.string().min(1), // короткий slug; у события из анонса — <канал>-<публикация>-<номер> (collectedSlug)
   user_id: User.shape.id.nullable(), // организатор; null — внешнее событие, которое никто не подтвердил как своё
@@ -160,6 +176,9 @@ export const Event = z.object({
   // Ниже — то, что сборщик знает о событии из анонса (ADR-0014); у события, созданного организатором, пусто.
   place: z.string().nullable(), // название площадки; адрес — в geo_address_json. В Luma такого нет
   time_tbd: z.boolean(), // время в анонсе не указано: start_at — полночь того дня по часам города. В Luma такого нет
+  // Регулярное событие (ADR-0015): start_at/end_at — ближайшее проведение, сборщик сдвигает их по расписанию.
+  recurrence: Recurrence.nullable(),
+  recurrence_seen_at: z.date().nullable(), // когда расписание последний раз подтвердил анонс; давно — не сдвигаем
   display_price: z.string().nullable(), // цена словами, как у события в Luma
   tags: z.array(z.string()),
   url: z.string().nullable(), // регистрация у организатора — как `url` внешнего события в Luma

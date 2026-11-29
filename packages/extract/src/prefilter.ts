@@ -14,3 +14,8 @@ const DATE_SIGNAL = new RegExp([
 ].join('|'), 'i');
 
 export const looksLikeEvent = (text: string) => text.length >= 40 && DATE_SIGNAL.test(text);
+
+// Регулярное занятие (ADR-0015): дни недели во множественном числе или «каждый …», «регулярно», «расписание».
+// Такую публикацию стоит разобрать, даже если она старше MAX_AGE_DAYS: расписание действует, пока его не сменили.
+const RECURRING_SIGNAL = /по\s+(понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям|будням|выходным)|кажд(ый|ую|ое)\s+(день|понедельник|вторник|сред|четверг|пятниц|суббот|воскресень|недел)|регулярн|расписани|every\s+(day|mon|tue|wed|thu|fri|sat|sun|week)/i;
+export const looksLikeRecurring = (text: string) => looksLikeEvent(text) && RECURRING_SIGNAL.test(text);

@@ -2,7 +2,7 @@
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Linking, ScrollView, Share, Text, View } from 'react-native';
-import { collectedIsPast, collectedPath, collectedWhen, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedIsPast, collectedPath, eventWhen, TOPIC_GUIDES } from '@yaswami/core';
 import { SITE } from '@/api';
 import { Button } from '@/components/button';
 import { Badges } from '@/components/event-row';
@@ -24,7 +24,7 @@ export default function CollectedEvent() {
   const signedUp = !!me?.collected_signups.includes(id);
   const where = [event.place, event.address].filter(Boolean).join(', ');
   const guide = event.topic ? TOPIC_GUIDES[event.topic] : undefined;
-  const share = () => void Share.share({ message: `${event.title}\n${collectedWhen(event.starts_at)}\n${SITE}${collectedPath(id)}` });
+  const share = () => void Share.share({ message: `${event.title}\n${eventWhen(event)}\n${SITE}${collectedPath(id)}` });
 
   function join() {
     if (event!.claimed_event_id) return router.push({ pathname: '/events/[id]', params: { id: event!.claimed_event_id } });
@@ -50,7 +50,7 @@ export default function CollectedEvent() {
         <View style={{ gap: 6 }}>
           {past && <Text style={{ color: colors.secondaryLabel, fontSize: 15 }}>Событие прошло</Text>}
           <Text selectable style={{ color: colors.label, fontSize: 28, fontWeight: '700' }}>{event.title}</Text>
-          <Text selectable style={{ color: colors.label, fontSize: 17 }}>{collectedWhen(event.starts_at)}</Text>
+          <Text selectable style={{ color: colors.label, fontSize: 17 }}>{eventWhen(event)}</Text>
           {!!where && <Text selectable style={{ color: colors.secondaryLabel, fontSize: 17 }}>📍 {where}</Text>}
           <Badges event={event} />
         </View>

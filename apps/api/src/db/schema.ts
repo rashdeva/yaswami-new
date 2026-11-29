@@ -3,7 +3,7 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { Address, AdminAction, AdminEntity, City, Notification, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
+import type { Address, AdminAction, Recurrence, AdminEntity, City, Notification, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
 import { APPROVAL_STATUSES, CITY_LAUNCH_STATUSES, DEFAULT_CITY_ID, EVENT_KINDS, EVENT_PLATFORMS, EVENT_STATUSES, EVENT_VISIBILITIES, SHOWCASE_STATUSES,IDENTITY_PROVIDERS, JOINED_VIA, PRODUCT_CATEGORY_SLUGS, PRODUCT_STATUSES, SHARE_KINDS, SOURCE_APPROVAL_STATUSES, SOURCE_KINDS, SOURCE_SEARCH_STATUSES } from '@yaswami/core';
 
 const oneOf = (column: string, values: readonly string[]) =>
@@ -133,6 +133,10 @@ export const events = pgTable(
     // --- Ниже — то, что знает сборщик о событии из анонса (ADR-0014). У события, созданного организатором, пусто.
     place: text(), // название площадки из анонса («Баня на Сон Тра»); адрес — в geo_address_json. В Luma такого нет
     time_tbd: boolean().notNull().default(false), // время в анонсе не указано: start_at — полночь того дня по часам города
+    // Регулярное событие (ADR-0015): расписание по дням недели. start_at/end_at — ближайшее проведение; прошло — сборщик
+    // сдвигает на следующее (store.rollRecurring), пока расписание живо. В Luma такого нет.
+    recurrence: jsonb().$type<Recurrence>(),
+    recurrence_seen_at: at('recurrence_seen_at'), // когда расписание последний раз подтвердил анонс
     display_price: text(), // цена словами, как в анонсе; имя — как у события в Luma
     tags: jsonb().$type<string[]>().notNull().default([]),
     url: text(), // ссылка на регистрацию у организатора — как `url` внешнего события в Luma

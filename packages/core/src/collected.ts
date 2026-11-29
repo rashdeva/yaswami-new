@@ -1,6 +1,7 @@
 // Показ собранных событий: одинаково на сервере (страницы для поисковиков) и на фронте.
 import type { CollectedEvent, CollectedEventItem } from './api.ts';
 import type { Event } from './schema.ts';
+import { nextOccurrence, recurrenceDays, recurrenceLabel } from './recurrence.ts';
 
 // Время события записано в самой строке ISO вместе со сдвигом города. Берём «настенные» цифры как есть,
 // чтобы показ не зависел ни от часового пояса устройства, ни от того, знает ли браузер этот сдвиг.
@@ -65,13 +66,13 @@ export function popularIds<T extends { channel: string; views: number | null; re
  * Просмотры и реакции наружу не показываем — они только поднимают событие пометкой «Популярное».
  */
 export interface CollectedBadge {
-  kind: 'soon' | 'hot' | 'free';
+  kind: 'soon' | 'weekly' | 'hot' | 'free'; // weekly — регулярное событие (ADR-0015)
   label: string;
 }
 
 /** Пометки карточки, самые срочные первыми; не больше двух, чтобы карточка не превращалась в ёлку. */
 export function collectedBadges(
-  e: Pick<CollectedEventItem, 'starts_at' | 'ends_at' | 'price' | 'popular'>, now = Date.now(),
+  e: Pick<CollectedEventItem, 'starts_at' | 'ends_at' | 'price' | 'popular' | 'recurrence'>, now = Date.now(),
 ): CollectedBadge[] {
   const badges: CollectedBadge[] = [];
   // Без времени в анонсе (00:00) не знаем, когда начало, — «скоро» не ставим.
@@ -80,9 +81,19 @@ export function collectedBadges(
     if (minutes <= 0) badges.push({ kind: 'soon', label: 'Уже идёт' });
     else if (minutes <= 180) badges.push({ kind: 'soon', label: minutes < 60 ? `Через ${Math.ceil(minutes)} мин` : `Через ${Math.round(minutes / 60)} ч` });
   }
+  if (e.recurrence) badges.push({ kind: 'weekly', label: recurrenceDays(e.recurrence) });
   if (e.popular) badges.push({ kind: 'hot', label: 'Популярное' });
   if (/бесплатн|free/i.test(e.price ?? '')) badges.push({ kind: 'free', label: 'Бесплатно' });
   return badges.slice(0, 2);
+}
+
+/**
+ * Когда событие — для страницы и «Поделиться»: «пт, 14 ноября, 19:00»; у регулярного — расписание и ближайшая дата:
+ * «по ср и сб, 12:30–13:30 · ближайшее — ср, 2 декабря» (ADR-0015).
+ */
+export function eventWhen(e: Pick<CollectedEventItem, 'starts_at' | 'recurrence'>): string {
+  if (!e.recurrence) return collectedWhen(e.starts_at);
+  return `${recurrenceLabel(e.recurrence)} · ближайшее — ${part(e.starts_at, { weekday: 'short', day: 'numeric', month: 'long' })}`;
 }
 
 /** Адрес страницы события на сайте. */
@@ -157,7 +168,8 @@ export function isoInZone(at: Date, timeZone: string): string {
 
 type ExternalColumns = Pick<Event,
   'name' | 'description' | 'start_at' | 'end_at' | 'time_tbd' | 'place' | 'geo_address_json' | 'display_price' | 'tags' | 'url'
-  | 'telegram_username' | 'whatsapp_phone' | 'instagram_username' | 'topic' | 'what_happens' | 'for_whom' | 'beginner_friendly' | 'takeaway'>;
+  | 'telegram_username' | 'whatsapp_phone' | 'instagram_username' | 'topic' | 'what_happens' | 'for_whom' | 'beginner_friendly' | 'takeaway'
+  | 'recurrence'>;
 
 /** Контакт в колонке — без @ и в нижнем регистре: по нему вошедшему организатору предлагают подтвердить событие. */
 const contact = (username: string | null | undefined) => username?.trim().replace(/^@/, '').toLowerCase() || null;
@@ -171,7 +183,7 @@ export function externalEventColumns(e: CollectedEvent): ExternalColumns {
     display_price: e.price || null, tags: e.tags ?? [], url: e.url || null,
     telegram_username: contact(e.telegram_username), whatsapp_phone: e.whatsapp_phone || null, instagram_username: contact(e.instagram_username),
     topic: e.topic ?? null, what_happens: e.what_happens ?? [], for_whom: e.for_whom ?? null,
-    beginner_friendly: e.beginner_friendly ?? null, takeaway: e.takeaway ?? null,
+    beginner_friendly: e.beginner_friendly ?? null, takeaway: e.takeaway ?? null, recurrence: e.recurrence ?? null,
   };
 }
 
@@ -183,8 +195,17 @@ export function extractedOf(row: ExternalColumns & Pick<Event, 'timezone'>): Col
     place: row.place, address: row.geo_address_json?.address ?? null, price: row.display_price, tags: row.tags,
     telegram_username: row.telegram_username, whatsapp_phone: row.whatsapp_phone, instagram_username: row.instagram_username, url: row.url,
     ...(row.topic ? { topic: row.topic } : {}), what_happens: row.what_happens, for_whom: row.for_whom,
-    beginner_friendly: row.beginner_friendly, takeaway: row.takeaway,
+    beginner_friendly: row.beginner_friendly, takeaway: row.takeaway, ...(row.recurrence ? { recurrence: row.recurrence } : {}),
   };
+}
+
+/**
+ * Регулярное событие из анонса — на ближайшее проведение после `now` (ADR-0015): ИИ считает даты от публикации, а
+ * публикация бывает старой. Не регулярное или проведений больше нет (`until` прошёл) — событие как есть.
+ */
+export function onNextOccurrence(e: CollectedEvent, now: Date, timeZone: string): CollectedEvent {
+  const next = e.recurrence && nextOccurrence(e.recurrence, now, timeZone);
+  return next ? { ...e, starts_at: isoInZone(next.start, timeZone), ends_at: next.end ? isoInZone(next.end, timeZone) : null } : e;
 }
 
 /** Несут ли два события из анонсов одно и то же: сравниваем то, что ляжет в колонки, а не запись ИИ буква в букву. */

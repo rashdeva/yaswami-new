@@ -1,7 +1,7 @@
 // Очередь модерации «Ленты»: всё, что ждёт решения команды, — события каталога, услуги, мастера и товары —
 // одним списком строк, и решения по ним теми же вызовами, что на родных экранах.
 import type { AdminCollectedEvent, AdminEntity, AdminHostListItem, AdminProduct, Wire } from '@yaswami/core';
-import { collectedWhen } from '@yaswami/core';
+import { eventWhen } from '@yaswami/core';
 import { PRODUCT_CATEGORY_LABELS, productPrice, sourcePlatform } from './catalog.ts';
 
 export type ModerationKind = 'event' | 'service' | 'host' | 'product';
@@ -43,7 +43,7 @@ export function moderationQueue({ events = [], hosts = [], hostEvents, products 
   const row = (kind: ModerationKind, id: string, rest: Omit<ModerationRow, 'kind' | 'id' | 'key'>): ModerationRow => ({ kind, id, key: `${kind}:${id}`, ...rest });
   const groups: Record<ModerationKind, ModerationRow[]> = {
     event: events.filter((e) => e.status === 'pending').map((e) =>
-      row('event', e.id, { title: e.title, subtitle: line([collectedWhen(e.starts_at), sourcePlatform(e.channel)]), link: { entity: 'collected_event', id: e.id }, url: e.source_url })),
+      row('event', e.id, { title: e.title, subtitle: line([eventWhen(e), sourcePlatform(e.channel)]), link: { entity: 'collected_event', id: e.id }, url: e.source_url })),
     service: hosts.flatMap((h) => h.practices.filter((p) => p.status === 'pending').map((p) =>
       row('service', p.id, { title: p.title, subtitle: line([h.name, p.topic, p.price ?? 'цена по запросу']), link: { entity: 'host', id: h.id }, host_id: h.id }))),
     host: hosts.filter((h) => h.status === 'pending').sort((a, b) => b.created_at.localeCompare(a.created_at)).map((h) =>

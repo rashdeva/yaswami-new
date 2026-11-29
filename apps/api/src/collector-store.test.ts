@@ -418,3 +418,37 @@ test('сборщик: товары мастеров — источники, ма
   await sql`delete from sources`;
   await sql`delete from hosts where id in (${melody!.id}, ${olga.id})`;
 });
+
+test('сборщик: регулярное событие — расписание, продление, сдвиг на следующее проведение, сброс отметок организаторов', async () => {
+  // Классика по средам и субботам 12:30–13:30 (ADR-0015); стоит на прошедшей среде — проход должен сдвинуть.
+  const recurrence = { slots: [{ weekday: 'we', start: '12:30', end: '13:30' }, { weekday: 'sa', start: '12:30', end: '13:30' }], until: null };
+  const classic = { ...event, title: 'Классика', telegram_username: 'poh010b', starts_at: '2026-11-25T12:30:00+07:00', ends_at: '2026-11-25T13:30:00+07:00', recurrence };
+  const external_id = 'telegram:stretching_ns/209#0';
+  await store.upsert({ external_id, channel: 'stretching_ns', city_id: 'danang', announcement: { id: 'stretching_ns/209', url: 'https://t.me/stretching_ns/209', text: '' }, event: classic });
+  const [saved] = await sql`select recurrence, recurrence_seen_at from events where external_id = ${external_id}`;
+  assert.deepEqual(saved!.recurrence, recurrence);
+  assert.ok(saved!.recurrence_seen_at, 'расписание из анонса — подтверждено сейчас');
+
+  const now = new Date('2026-11-29T03:00:00Z'); // вс 10:00 по Дананг
+  await sql`update events set recurrence_seen_at = ${new Date('2026-11-20T00:00:00Z')} where external_id = ${external_id}`;
+  assert.equal(await store.rollRecurring(now), 1);
+  const [moved] = await sql`select start_at, end_at from events where external_id = ${external_id}`;
+  assert.equal(moved!.start_at.toISOString(), '2026-12-02T05:30:00.000Z', 'на ближайшую среду');
+  assert.equal(moved!.end_at.toISOString(), '2026-12-02T06:30:00.000Z');
+  assert.equal(await store.rollRecurring(now), 0, 'не прошло — не трогаем');
+
+  // Устарело (нет подтверждения 45 дней) — не сдвигаем; повтор анонса продлевает.
+  await sql`update events set start_at = '2026-11-25T05:30:00Z', end_at = '2026-11-25T06:30:00Z', recurrence_seen_at = '2026-09-01' where external_id = ${external_id}`;
+  assert.equal(await store.rollRecurring(now), 0);
+  await store.touchRecurrence(external_id);
+  assert.equal(await store.rollRecurring(now), 1);
+
+  // Сброс отметок: только каналы с организатором.
+  await sql`insert into hosts (telegram_id, username, name) values (777, 'poh010b', 'Natalia S')`;
+  await sql`insert into sources (channel, city_id, host_id) values ('stretching_ns', 'danang', (select id from hosts where telegram_id = 777))`;
+  await store.saveCursor('stretching_ns', 211);
+  await store.saveCursor('danang', 50);
+  assert.deepEqual(await store.rewindHostSources(), ['stretching_ns']);
+  assert.equal((await store.cursors()).stretching_ns, undefined);
+  assert.equal((await store.cursors()).danang, 50);
+});

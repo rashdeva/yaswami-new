@@ -11,6 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { fromLocal, issueFields, pickDirty, splitList, toLocal } from '@/lib/form';
+import { formatRecurrence, parseRecurrence } from '@/lib/recurrence';
+import type { Recurrence } from '@yaswami/core';
 
 /**
  * Форма для полей: то, что им нужно от useForm, без типа значений — поля общие для любых форм.
@@ -167,6 +169,32 @@ function ListInput({ value, onChange, by, id }: { value: string[] | undefined; o
   return by === 'line'
     ? <Textarea id={id} rows={4} value={text} onChange={(e) => change(e.target.value)} />
     : <Input id={id} value={text} onChange={(e) => change(e.target.value)} />;
+}
+
+/**
+ * Расписание регулярного события текстом (ADR-0015): «ср 12:30–13:30, сб 12:30; до 2026-12-31». Пока текст не
+ * разобран, в форме лежит сам текст — схема его не примет и покажет ошибку у поля.
+ */
+function RecurrenceInput({ value, onChange, id }: { value: Recurrence | string | null | undefined; onChange: (v: Recurrence | string | null) => void; id: string }) {
+  const shown = typeof value === 'string' ? value : formatRecurrence(value);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    // Значение сменилось снаружи (перечитали с сервера, сбросили форму) — показать его, если текст говорит другое.
+    const mine = parseRecurrence(text);
+    if (typeof value !== 'string' && (mine === 'invalid' || formatRecurrence(mine) !== shown)) setText(shown);
+  }
+  const change = (t: string) => {
+    setText(t);
+    const parsed = parseRecurrence(t);
+    onChange(parsed === 'invalid' ? t : parsed);
+  };
+  return <Input id={id} value={text} placeholder="ср 12:30–13:30, сб 12:30; до 2026-12-31" onChange={(e) => change(e.target.value)} />;
+}
+
+export function RecurrenceField(p: Base) {
+  return <Shell {...p}>{(f) => <RecurrenceInput id={p.name} value={f.value as Recurrence | string | null} onChange={f.onChange} />}</Shell>;
 }
 
 export function ListField({ by, ...p }: Base & { by: 'line' | 'comma' }) {

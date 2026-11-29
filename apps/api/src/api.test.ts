@@ -1366,6 +1366,22 @@ test('переписка: бот пишет всё в базу, админ от�
     ['pending', 'Чайная церемония', 'teamaster', '', Math.floor(Date.parse(later) / 1000)]);
   const [stored] = await db.select().from(eventsTable).where(eq(eventsTable.external_id, 'telegram:danangevent/7#0'));
   assert.deepEqual([stored!.telegram_username, stored!.start_at.toISOString()], ['teamaster', new Date(later).toISOString()]);
+  // Регулярное событие (ADR-0015): команда задаёт расписание — событие встаёт на ближайшее проведение, расписание
+  // подтверждено сейчас; убрала — событие снова разовое, дата остаётся.
+  const weekly = { slots: [{ weekday: 'we', start: '12:30', end: '13:30' }, { weekday: 'sa', start: '12:30', end: null }], until: null };
+  assert.equal((await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { recurrence: { slots: [], until: null } })).status, 400, 'без слотов нельзя');
+  assert.equal((await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { recurrence: { slots: [{ weekday: 'we', start: '9:00', end: null }], until: null } })).status, 400, 'время — ЧЧ:ММ');
+  const recurring = (await (await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { recurrence: weekly })).json()) as AdminCollectedEvent;
+  assert.deepEqual(recurring.recurrence, weekly);
+  const next = new Date(recurring.starts_at);
+  assert.ok(next > new Date() && next.getTime() - Date.now() < 7 * 86_400_000, 'ближайшее проведение — в пределах недели');
+  assert.ok(['ср', 'сб'].includes(next.toLocaleDateString('ru', { weekday: 'short', timeZone: 'Asia/Ho_Chi_Minh' })));
+  assert.equal(recurring.starts_at.slice(11, 16), '12:30');
+  const [series] = await db.select().from(eventsTable).where(eq(eventsTable.external_id, 'telegram:danangevent/7#0'));
+  assert.ok(series!.recurrence_seen_at, 'расписание от команды подтверждено');
+  const once = (await (await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { recurrence: null })).json()) as AdminCollectedEvent;
+  assert.deepEqual([once.recurrence ?? null, once.starts_at], [null, recurring.starts_at]);
+  await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { recurrence: weekly }); // дальше — регулярное: проверим витрину
   // Одобренное ждёт проверки обложки — лимит роликов на неё не влияет — и выходит в ленту. Правка и решение — одним запросом.
   assert.equal(((await (await call(admin, 'PATCH', '/admin/collected-events/danangevent-7-0', { status: 'approved', price: '200 000 ₫' })).json()) as AdminCollectedEvent).status, 'approved');
   assert.equal(await inFeed(), false);
@@ -1376,6 +1392,7 @@ test('переписка: бот пишет всё в базу, админ от�
   const [checked] = await db.select().from(eventsTable).where(eq(eventsTable.external_id, 'telegram:danangevent/7#0'));
   assert.ok(checked!.cover_checked_at, 'фото анонса годится — оставлено, обложка проверена');
   assert.equal(((await (await app.request('/collected-events/danangevent-7-0')).json()) as CollectedEventItem).price, '200 000 ₫');
+  assert.deepEqual(((await (await app.request('/collected-events/danangevent-7-0')).json()) as CollectedEventItem).recurrence, weekly, 'витрина видит расписание');
   // Перерисовать: обложка удалена, обработка сброшена; очередь возьмёт событие только через 20 минут.
   await db.update(eventsTable).set({ video_url: 'https://files-cdn.x.ai/a/old.mp4', video_tries: 1 }).where(eq(eventsTable.external_id, 'telegram:danangevent/7#0'));
   await db.insert(photos).values({ event_id: 'danangevent-7-0', source: 'x', data: Buffer.from([0xff, 0xd8]) });

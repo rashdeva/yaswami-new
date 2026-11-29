@@ -9,7 +9,7 @@ import { CityBadge, CityField } from '@/components/City';
 import { Confirm, UNDO_HINT } from '@/components/Confirm';
 import { Cover } from '@/components/Cover';
 import { EntityLink, ExternalLink, SourceLink, TelegramLink } from '@/components/EntityLink';
-import { AreaField, DateTimeField, ListField, SaveBar, saveDirty, SelectField, TextField, TriField } from '@/components/Fields';
+import { AreaField, DateTimeField, ListField, RecurrenceField, SaveBar, saveDirty, SelectField, TextField, TriField } from '@/components/Fields';
 import { History } from '@/components/History';
 import { Failed, Hint, Loading, Page, Section } from '@/components/Page';
 import { AspectRatio } from '@/components/ui/aspect-ratio';
@@ -26,7 +26,7 @@ import { offsetOf } from '@/lib/form';
 const values = (e: Wire<AdminCollectedEventView>): Input => ({
   title: e.title, description: e.description, starts_at: e.starts_at, ends_at: e.ends_at, place: e.place, address: e.address, price: e.price, tags: e.tags,
   telegram_username: e.telegram_username, whatsapp_phone: e.whatsapp_phone, instagram_username: e.instagram_username ?? null, url: e.url, topic: e.topic, what_happens: e.what_happens ?? [], for_whom: e.for_whom ?? null, beginner_friendly: e.beginner_friendly ?? null,
-  takeaway: e.takeaway ?? null, city_id: e.city_id,
+  takeaway: e.takeaway ?? null, recurrence: e.recurrence ?? null, city_id: e.city_id,
 });
 
 export function CatalogItemScreen({ id, onDeleted }: { id: string; onDeleted: () => void }) {
@@ -82,6 +82,7 @@ export function CatalogItemScreen({ id, onDeleted }: { id: string; onDeleted: ()
               <SelectField form={form} name="topic" label="Тема" options={topicOptions(e.topic)} />
               <CityField form={form} hint="Достаётся от источника" />
             </div>
+            <RecurrenceField form={form} name="recurrence" label="Расписание" hint="Для регулярного: дни и время, например «ср 12:30–13:30, сб 12:30; до 2026-12-31». Событие само встанет на ближайшее проведение. Пусто — разовое" />
             <AreaField form={form} name="description" label="Описание" rows={6} />
             <ListField form={form} name="tags" label="Теги" by="comma" hint="Через запятую" />
             <FieldSet>

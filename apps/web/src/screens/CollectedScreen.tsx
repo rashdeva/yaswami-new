@@ -1,6 +1,6 @@
 import { useTopics } from '../hooks/useTopics.ts';
 import { useEffect, useState } from 'react';
-import { collectedIsPast, collectedPath, collectedWhen, topicIcon, topicSlug } from '@yaswami/core';
+import { collectedIsPast, collectedPath, eventWhen, topicIcon, topicSlug } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { startLogin } from '../api.ts';
 import { useCollectedEvent } from '../hooks/useCollectedEvent.ts';
@@ -45,7 +45,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
   const [viewing, setViewing] = useState<number | null>(null);
 
   useEffect(() => {
-    if (event) document.title = `${event.title} — ${collectedWhen(event.starts_at)}, ${city}`;
+    if (event) document.title = `${event.title} — ${eventWhen(event)}, ${city}`;
   }, [event, city]);
 
   if (!event) {
@@ -69,7 +69,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
   // Кнопки сначала лежат в шапке; когда её прокрутили, их копия выезжает снизу.
   const actions = past ? null : (
     <div className="cta-row">
-      <ShareButton onClick={() => shareLink(collectedLink(id), `${event.title}\n${collectedWhen(event.starts_at)}, ${city}`, toast)} />
+      <ShareButton onClick={() => shareLink(collectedLink(id), `${event.title}\n${eventWhen(event)}, ${city}`, toast)} />
       {onClaim ? (
         <button
           className="cta"
@@ -120,7 +120,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
         <div className="sum">
           {past && <small>Событие прошло</small>}
           <h1>{event.title}</h1>
-          <p className="when">{collectedWhen(event.starts_at)}</p>
+          <p className="when">{eventWhen(event)}</p>
           <p className="where">📍 {where || city}</p>
         </div>
         {actions && <div className="acts" ref={watch}>{actions}</div>}
