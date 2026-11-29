@@ -41,7 +41,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, lead, events
   const sheet = usePracticeSheet();
   const [viewing, setViewing] = useState<number | null>(null);
   usePageLook(host.page);
-  // Раздел на каждый тип блока (ADR-0015). Порядок на странице — порядок блоков в документе; пустой раздел не рисуется.
+  // Раздел на каждый тип блока (ADR-0016). Порядок на странице — порядок блоков в документе; пустой раздел не рисуется.
   // «Написать» (`contact`) рисует экран: это его главная кнопка внизу.
   const sections: { [T in HostPageBlock['type']]?: (block: Extract<HostPageBlock, { type: T }>) => ReactNode } = {
     practices: () => host.practices.length > 0 && (

@@ -279,7 +279,7 @@ export interface HostItem extends HostListItem {
   products: ProductItem[]; // что мастер продаёт и что видит гость (как в products/list), свежие сверху
   feedback_entries: HostFeedbackEntry[]; // отзывы на услуги, которые видят все (оценка 4–5 с текстом), свежие сверху
   slug: string | null; // короткий адрес страницы, если организатор его занял; имя — как у календаря в Luma
-  page: HostPage; // документ страницы: оформление и блоки по порядку (ADR-0015); у ненастроенной — defaultHostPage()
+  page: HostPage; // документ страницы: оформление и блоки по порядку (ADR-0016); у ненастроенной — defaultHostPage()
   badges: HostBadge[]; // заработанные значки (hostBadges), по порядку HOST_BADGES; в Luma такого нет
 }
 

@@ -62,7 +62,7 @@ export interface HostFeedbackEntry {
 
 /**
  * Правка своего профиля организатора самим мастером; меняется только переданное. `feedback_bonus` — что он даёт гостю
- * за отзыв; `slug` и `page` — короткий адрес и документ его страницы (ADR-0015), открыты возможностью `host_page`.
+ * за отзыв; `slug` и `page` — короткий адрес и документ его страницы (ADR-0016), открыты возможностью `host_page`.
  */
 export const HostSelfUpdateInput = z.object({
   feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable().optional()

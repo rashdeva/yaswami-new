@@ -269,7 +269,7 @@ export const hosts = pgTable(
     status: text().$type<HostStatus>().notNull().default('pending'),
     feedback_bonus: text(), // что мастер обещает гостю за отзыв, его словами (hosts_update_self)
     slug: text().unique(), // короткий адрес страницы (HostPageSlug): yaswami.com/<slug>
-    page: jsonb().$type<HostPage>(), // документ страницы (ADR-0015); читается через HostPage.parse
+    page: jsonb().$type<HostPage>(), // документ страницы (ADR-0016); читается через HostPage.parse
     // Что предлагает добавить разбор канала (сборщик, packages/extract/src/page.ts); null — канал ещё не разбирали.
     page_suggestions: jsonb('page_suggestions').$type<HostPageSuggestions>(),
     offer_url: text(), // сообщение, из которого сборщик взял мастера

@@ -44,7 +44,7 @@ const httpUrl = z.url({ protocol: /^https?$/ }); // только http(s): ссы
  */
 export const Feature = z.enum([
   'event_create', // создавать события Ясвами: приложение, бот, агенты
-  'host_page', // настраивать свою страницу Host: короткий адрес, оформление и блоки (ADR-0015)
+  'host_page', // настраивать свою страницу Host: короткий адрес, оформление и блоки (ADR-0016)
 ]);
 export type Feature = z.infer<typeof Feature>;
 

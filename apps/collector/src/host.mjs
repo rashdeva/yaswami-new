@@ -45,7 +45,7 @@ async function fetchChannel(client, username) {
   return {
     id: String(entity.id), username: handle, title: entity.title, about: fullChat.about,
     posts: posts.map((m) => m.message?.slice(0, 1000)).filter(Boolean),
-    // Те же публикации с адресом, датой и «откуда переслано» — для разбора канала в предложения страницы (ADR-0015).
+    // Те же публикации с адресом, датой и «откуда переслано» — для разбора канала в предложения страницы (ADR-0016).
     items: posts.flatMap((m) => toChannelPost(handle, m) ?? []),
   };
 }

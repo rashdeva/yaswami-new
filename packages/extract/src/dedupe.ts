@@ -43,7 +43,10 @@ export function pairEvents<K extends { event: E }>(fresh: E[], known: K[], own: 
   const pairs: { i: number; j: number; score: number }[] = [];
   fresh.forEach((e, i) => known.forEach((k, j) => {
     const n = own(k);
-    if (n != null ? n === i : isSameEvent(k.event, e)) pairs.push({ i, j, score: n === i ? 2 : likeness(k.event, e) });
+    // Номер в публикации совпал — это то же событие, если и день тот же: регулярное занятие разворачивается от
+    // текущей даты (expandRecurring), и при повторном разборе под тем же номером может оказаться другая неделя.
+    const mine = n === i && day(k.event) === day(e);
+    if (n != null ? mine : isSameEvent(k.event, e)) pairs.push({ i, j, score: mine ? 2 : likeness(k.event, e) });
   }));
   pairs.sort((a, b) => b.score - a.score);
   const out: (K | undefined)[] = new Array(fresh.length).fill(undefined);

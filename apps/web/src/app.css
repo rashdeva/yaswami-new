@@ -678,7 +678,7 @@ h2.today { color: var(--btn); }
 .hero .avatar.big { font-size: 40px; }
 .hero .avatar.big svg { width: 52px; height: 52px; }
 
-/* Страница Host по документу (ADR-0015): свои блоки и оформление. Цвета — в tokens.css. */
+/* Страница Host по документу (ADR-0016): свои блоки и оформление. Цвета — в tokens.css. */
 :root[data-page-theme] .hero[data-topic] { --a: var(--page-a); --b: var(--page-b); }
 :root[data-page-tint] .hero[data-topic] { --a: var(--tint); --b: color-mix(in srgb, var(--tint) 62%, #000); }
 :root[data-page-tint] .hero, :root[data-page-tint] .hero small { color: var(--on-tint); }

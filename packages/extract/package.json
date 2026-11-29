@@ -5,6 +5,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@google/genai": "^3.0.0",
-    "@yaswami/core": "workspace:*"
+    "@yaswami/core": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

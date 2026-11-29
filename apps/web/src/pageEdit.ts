@@ -1,4 +1,4 @@
-// Правка документа страницы Host (ADR-0015) без React: что как называется и как меняется список блоков.
+// Правка документа страницы Host (ADR-0016) без React: что как называется и как меняется список блоков.
 import type { HostPage, HostPageBlock, HostPageFont, HostPageShape, HostPageSuggestions, HostPageTheme } from '@yaswami/core';
 import { HOST_PAGE_BLOCKS_MAX } from '@yaswami/core';
 

@@ -138,7 +138,7 @@ export interface Host {
   status: HostStatus;
   feedback_bonus: string | null; // что мастер обещает гостю за отзыв; пишет сам мастер (hosts_update_self), команда может убрать
   slug: string | null; // короткий адрес страницы: yaswami.com/<slug>; имя — как у календаря в Luma. null — не занят
-  page: HostPage | null; // документ страницы (ADR-0015); null — организатор её не настраивал, рисуется defaultHostPage()
+  page: HostPage | null; // документ страницы (ADR-0016); null — организатор её не настраивал, рисуется defaultHostPage()
   page_suggestions: HostPageSuggestions | null; // что разбор канала предлагает добавить на страницу; null — канал ещё не разбирали
   offer_url: string | null; // сообщение в чате, из которого сборщик взял мастера: по нему модератор сверяет Practice
   photos: { source: string; url: string }[]; // фото сообщества в бакете (ADR-0006), новые сверху; source — telegram:<канал>/<публикация>

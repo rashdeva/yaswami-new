@@ -255,6 +255,14 @@ export function createStore(url) {
       const rows = await sql`select channel, last_number from collector_cursors`;
       return Object.fromEntries(rows.map((r) => [r.channel, r.last_number]));
     },
+    /**
+     * Отметки каналов организаторов (у источника указан Host) — сбросить: следующий проход перечитает их последние
+     * публикации и найдёт расписания постарше MAX_AGE_DAYS (ADR-0015, rewind-hosts.mjs). Возвращает каналы.
+     */
+    rewindHostSources: async () => (await sql`
+      delete from collector_cursors c using sources s
+      where lower(s.channel) = lower(c.channel) and s.host_id is not null and s.channel not like 'instagram:%'
+      returning c.channel`).map((r) => r.channel),
     saveCursor: (channel, number) => sql`
       insert into collector_cursors (channel, last_number) values (${channel}, ${number})
       on conflict (channel) do update set last_number = excluded.last_number`,
@@ -355,7 +363,7 @@ export function createStore(url) {
     /** Профиль посмотрели, но обновить нечем (username теперь чужой или пропал): не спрашиваем снова до следующего срока. */
     profileChecked: (telegram_id) => sql`update hosts set profiled_at = now() where telegram_id = ${telegram_id}`,
     /**
-     * Что разбор канала предлагает добавить на страницу организатора (ADR-0015): { facts, mentions }, пустые списки —
+     * Что разбор канала предлагает добавить на страницу организатора (ADR-0016): { facts, mentions }, пустые списки —
      * тоже ответ («разбирали, нечего»). Саму страницу (`page`) сборщик не трогает: предложения добавляет организатор.
      */
     savePageSuggestions: (telegram_id, suggestions) => sql`update hosts set page_suggestions = ${sql.json(suggestions)} where telegram_id = ${telegram_id}`,

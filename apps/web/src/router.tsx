@@ -228,7 +228,7 @@ function HostPage() {
 const hostRoute = createRoute({ getParentRoute: () => app, path: '/hosts/$id', component: HostPage });
 
 /**
- * Короткий адрес страницы Host: yaswami.com/<slug> (ADR-0015). Разделы приложения роутер выбирает раньше — они заданы
+ * Короткий адрес страницы Host: yaswami.com/<slug> (ADR-0016). Разделы приложения роутер выбирает раньше — они заданы
  * точным путём, а занять их имена нельзя (RESERVED_SLUGS). Адрес, под которым никого нет, ведёт на витрину.
  */
 function HostSlugPage() {
