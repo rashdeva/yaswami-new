@@ -351,6 +351,20 @@ console.log('cover ok');
   queue.push({ id: 'm3', text: 'Сегодня бачата в 19:00', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { reply_to: { chat: 'danang_chat', message_id: 3 } } });
   await sender.tick();
   assert.deepEqual(sentTo.at(-1), ['danang_chat', { message: 'Сегодня бачата в 19:00', replyTo: 3 }]);
+  // Наше голосовое из админки уходит голосовым: файл берём из своего бакета, текст — подпись.
+  const realFetch = globalThis.fetch;
+  process.env.MEDIA_PUBLIC_URL = 'https://media';
+  globalThis.fetch = async () => new Response(Buffer.from('OggS'));
+  client.sendFile = async (peer, options) => { sentTo.push([peer, options]); return { id: 903 }; };
+  queue.push({ id: 'v1', text: 'Послушайте', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { media: [{ type: 'voice', url: 'https://media/inbox/account/42/v.ogg', mime_type: 'audio/ogg', duration: 3.4, file_name: null }] } });
+  await sender.tick();
+  const [peer, options] = sentTo.at(-1);
+  assert.deepEqual([peer, options.caption, options.voiceNote, options.file.name, options.attributes[0].voice, options.attributes[0].duration], [42, 'Послушайте', true, 'voice.ogg', true, 3]);
+  // Файл не из нашего бакета не качаем: сообщение не уходит.
+  queue.push({ id: 'v2', text: '', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { media: [{ type: 'video', url: 'https://evil.example/x.mp4', mime_type: 'video/mp4', duration: 1, file_name: null }] } });
+  await sender.tick();
+  assert.deepEqual(queue.slice(-2).map((m) => m.status), ['sent', 'failed']);
+  globalThis.fetch = realFetch;
   // На наш ответ в чате ответили — это уходит в API с адресом, куда отвечать; чужие разговоры в чате — нет.
   const group = { className: 'Channel', id: 500n, username: 'danang_chat' };
   const inGroup = (message) => handler({ isPrivate: false, message: { out: false, getChat: async () => group, getSender: async () => user, getReplyMessage: async () => ({ id: 902, out: true }), ...message } });

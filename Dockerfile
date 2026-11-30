@@ -27,6 +27,8 @@ COPY apps/admin apps/admin
 RUN pnpm --filter @yaswami/admin build
 
 FROM base
+# ffmpeg — голосовые из админки: браузер пишет webm или mp4, а голосовым Telegram показывает только ogg/opus (apps/api/src/media.ts).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --prod --filter "@yaswami/api..." --filter "@yaswami/collector..."
 COPY apps/api apps/api
 COPY apps/collector apps/collector

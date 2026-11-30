@@ -3,7 +3,7 @@ import type {
   AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
   AdminEventCreateInput, AppConfig, AdminEventItem, AdminEventListInput, AdminEventUpdateInput, AdminEventView, City, CityCreateInput, CityUpdateInput, HostCreateInput, SourceCreateInput, AdminFeedback, AdminGuest, AdminGuestUpdateInput, AdminHostView, AdminOverview, AdminShelf, AdminSource, AdminTopic, CollectedEventItem, ShelfCreateInput, ShelfUpdateInput, TopicCandidate, TopicCreateInput, TopicUpdateInput,
   AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
-  InboxFeed, InboxSendInput, Message, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
+  InboxFeed, InboxSendInput, MediaUploadInput, Message, OutgoingMedia, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
 } from '@yaswami/core';
 import { sseEvents } from '@yaswami/core';
 
@@ -30,6 +30,10 @@ const MESSAGES: Record<string, string> = {
   daily_limit: 'Аккаунт уже отправил дневной лимит первых сообщений. Ответы тем, кто написал сам, уходят без лимита',
   account_limited: 'Telegram ограничил этот аккаунт за сообщения незнакомым (PEER_FLOOD): первые сообщения на паузе. Ответы тем, кто написал сам, уходят',
   not_draft: 'Черновик уже отправлен или отклонён',
+  media_unavailable: 'Файлы отправлять некуда: у сервера не настроен бакет (S3_*, MEDIA_PUBLIC_URL)',
+  convert_failed: 'Не получилось перекодировать файл для Telegram: попробуйте другой файл',
+  bad_media_type: 'Такой файл не отправить: нужно голосовое или видео',
+  empty_file: 'Файл пустой',
   source_exists: 'Этот канал уже есть в источниках',
   topic_exists: 'Тема с таким именем или slug уже есть',
   topic_not_found: 'Нет темы, из которой выделяем',
@@ -101,6 +105,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+/** Загрузка файла телом запроса как есть (а не JSON): голосовое или видео для переписки. */
+async function upload<T>(path: string, file: Blob): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, { method: 'POST', headers: { ...auth, 'content-type': file.type || 'application/octet-stream' }, body: file });
+  } catch {
+    throw new ApiError('network');
+  }
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'internal');
+  return (await res.json()) as T;
+}
+
 /** Строка запроса без пустых значений; URLSearchParams кодирует `+` в смещении даты. */
 const qs = (params: Record<string, string | number | undefined>) => {
   const s = new URLSearchParams(Object.entries(params).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
@@ -108,6 +124,8 @@ const qs = (params: Record<string, string | number | undefined>) => {
 };
 
 export type Feed = Wire<InboxFeed>;
+/** Файл, который команда отправит человеку: записанное голосовое или выбранное видео, с тем, что о нём знает браузер. */
+export type Outgoing = MediaUploadInput & { blob: Blob };
 export type Conv = Wire<InboxConversation>;
 export type Msg = Wire<Message>;
 export type Account = Wire<TgAccount>;
@@ -133,6 +151,9 @@ export const api = {
     for await (const e of sseEvents(res.body)) on(e);
   },
   inboxThread: (conversation: string) => request<Msg[]>('GET', `/admin/conversations/${id(conversation)}/messages`),
+  /** Файл в бакет перед отправкой; ответ — вложение для `inboxSend`. */
+  inboxMediaUpload: (conversation: string, { blob, ...input }: Outgoing) =>
+    upload<OutgoingMedia>(`/admin/conversations/${id(conversation)}/media${qs(input)}`, blob),
   inboxSend: (conversation: string, input: InboxSendInput) => request<void>('POST', `/admin/conversations/${id(conversation)}/messages`, input),
   inboxUpdate: (conversation: string, input: ConversationUpdateInput) => request<Wire<Conversation>>('PATCH', `/admin/conversations/${id(conversation)}`, input),
   draftSend: (message: string, input: DraftSendInput) => request<void>('POST', `/admin/messages/${id(message)}/send`, input),

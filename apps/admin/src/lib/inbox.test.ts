@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { InboxConversation, InboxFeed, Message, Wire } from '@yaswami/core';
-import { agentOf, day, draftsOf, eventsOf, feedRows, filterPeople, initials, kind, lastOf, leads, pick, sender, sendFrom, switchNote, via, visible, who } from './inbox.ts';
+import { agentOf, day, recordingTime, voiceMime, draftsOf, eventsOf, feedRows, filterPeople, initials, kind, lastOf, leads, pick, sender, sendFrom, switchNote, via, visible, who } from './inbox.ts';
 
 const conv = (id: string, over: Partial<Wire<InboxConversation>> = {}): Wire<InboxConversation> => ({
   id, channel: 'bot', account_id: null, peer_id: 1, peer_name: `Имя ${id}`, peer_username: null, mode: 'agent', attention: null, hidden_at: null,
@@ -110,4 +110,12 @@ test('initials: две буквы, лишние пробелы и пустое �
   assert.equal(initials('Рашид Шамсудинов Ш'), 'РШ');
   assert.equal(initials('  аня  '), 'А');
   assert.equal(initials(''), '?');
+});
+
+test('голосовое: формат записи и время', () => {
+  assert.equal(voiceMime((t) => t.startsWith('audio/webm')), 'audio/webm;codecs=opus', 'Chrome — webm, сервер перекодирует');
+  assert.equal(voiceMime((t) => t.startsWith('audio/ogg')), 'audio/ogg;codecs=opus', 'Firefox — сразу ogg');
+  assert.equal(voiceMime((t) => t === 'audio/mp4'), 'audio/mp4', 'Safari — mp4');
+  assert.equal(voiceMime(() => false), undefined);
+  assert.deepEqual([recordingTime(7.9), recordingTime(83)], ['0:07', '1:23']);
 });

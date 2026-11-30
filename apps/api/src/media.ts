@@ -1,10 +1,16 @@
 // Вложения переписки: голосовые, аудио, видео, фото и файлы, которые люди присылают боту или на наши аккаунты.
 // Файл кладём в бакет (`inbox/…`, ключ — inboxMediaKey в core), речь расшифровываем: роли Hermes читают переписку
 // текстом, и без расшифровки голосовое для них пустое место. Админка показывает плеер и расшифровку.
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { MessageMedia, MessageMediaInput, MessageMediaType } from '@yaswami/core';
-import { hasSpeech, inboxMediaKey, mediaExt } from '@yaswami/core';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { Conversation, MediaUploadInput, MessageMedia, MessageMediaInput, MessageMediaType, OutgoingMedia } from '@yaswami/core';
+import { ACCOUNT_MEDIA_MAX_BYTES, BOT_MEDIA_MAX_BYTES, hasSpeech, inboxMediaKey, mediaExt } from '@yaswami/core';
 import { bucket } from './bucket.ts';
+import { AppError } from './services.ts';
 import { settings } from './settings.ts';
 import { bot } from './telegram.ts';
 
@@ -86,7 +92,7 @@ export async function saveBotMedia(file: BotFile, chatId: number): Promise<Messa
   return { ...base, url, transcript: await speech({ ...base, url }, data) };
 }
 
-const fromOurBucket = (url: string) => {
+export const fromOurBucket = (url: string) => {
   const base = process.env.MEDIA_PUBLIC_URL?.replace(/\/$/, '');
   return !!base && url.startsWith(`${base}/`);
 };
@@ -103,4 +109,66 @@ export async function transcribeMedia(media: MessageMediaInput[]): Promise<Messa
     }
     return { ...m, transcript: await speech(m, data) };
   }));
+}
+
+const run = promisify(execFile);
+
+/**
+ * Прогоняет файл через ffmpeg (он стоит в образе, Dockerfile). ffmpeg читает файл, а не поток: mp4 и mov из браузера
+ * держат оглавление в конце, из трубы их не прочесть. null — ffmpeg нет или он не справился.
+ */
+async function ffmpeg(data: Buffer, inExt: string, outExt: string, args: string[]): Promise<Buffer | null> {
+  const dir = await mkdtemp(join(tmpdir(), 'ysw-media-'));
+  try {
+    const input = join(dir, `in.${inExt}`);
+    const output = join(dir, `out.${outExt}`);
+    await writeFile(input, data);
+    await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, ...args, output], { timeout: 120_000 });
+    return await readFile(output);
+  } catch (e) {
+    console.error('ffmpeg:', e);
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Тип содержимого → расширение для ffmpeg: по нему он угадывает формат входа. */
+const inExt = (mime: string) => (/webm/.test(mime) ? 'webm' : /ogg/.test(mime) ? 'ogg' : /quicktime/.test(mime) ? 'mov' : /mp4|m4a|aac/.test(mime) ? 'mp4' : /mpeg/.test(mime) ? 'mp3' : 'bin');
+
+/**
+ * Файл, который команда отправит человеку: голосовое, записанное в браузере, или видео. Кладём в бакет и отдаём
+ * описание вложения — его админка передаёт в `admin_messages_send`. Голосовым в Telegram становится только ogg/opus,
+ * а браузеры пишут webm (Chrome) или mp4 (Safari) — перекодируем. Видео не из mp4 (mov с айфона) перекладываем в mp4
+ * без перекодирования: видео Telegram показывает только из mp4. Сообщение не создаётся: файл без отправки так и
+ * останется в бакете (ponytail: хвосты дёшевы, чистить по ключам `inbox/`, которых нет в messages, если станут заметны).
+ */
+export async function uploadOutgoingMedia(conversation: Conversation, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> {
+  const b = bucket();
+  if (!b) throw new AppError('media_unavailable', 503);
+  if (!data.length) throw new AppError('empty_file', 400);
+  if (data.length > (conversation.channel === 'bot' ? BOT_MEDIA_MAX_BYTES : ACCOUNT_MEDIA_MAX_BYTES)) throw new AppError('too_large', 413);
+  let file = data;
+  let type = mime.split(';')[0]!.trim().toLowerCase();
+  if (input.type === 'voice') {
+    if (!type.startsWith('audio/') && type !== 'video/webm') throw new AppError('bad_media_type', 400);
+    if (type !== 'audio/ogg') {
+      file = (await ffmpeg(data, inExt(type), 'ogg', ['-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', '48k'])) ?? (() => { throw new AppError('convert_failed', 422); })();
+      type = 'audio/ogg';
+    }
+  } else {
+    if (!type.startsWith('video/')) throw new AppError('bad_media_type', 400);
+    if (type !== 'video/mp4') {
+      const mp4 = await ffmpeg(data, inExt(type), 'mp4', ['-c', 'copy', '-movflags', '+faststart']);
+      if (!mp4) throw new AppError('convert_failed', 422);
+      file = mp4;
+      type = 'video/mp4';
+    }
+  }
+  const ext = mediaExt(type, input.type);
+  const url = await b.put(inboxMediaKey(conversation.channel, conversation.peer_id, randomUUID(), ext), file, type);
+  return {
+    type: input.type, url, mime_type: type, duration: input.duration ? Math.round(input.duration) : null,
+    file_name: input.file_name?.replace(/\.[a-z0-9]+$/i, `.${ext}`) ?? null, width: input.width ?? null, height: input.height ?? null,
+  };
 }
