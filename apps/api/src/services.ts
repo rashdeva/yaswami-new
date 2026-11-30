@@ -165,7 +165,16 @@ const notStarted = sql`(${events.start_at} >= now() or (${events.time_tbd} and $
  * Только такое попадает в ленту, на страницу события и в каталог для агентов.
  */
 export const inShowcase = and(eq(events.showcase_status, 'published'), eq(events.visibility, 'public'), eq(events.status, 'published'))!;
-const published = inShowcase;
+/**
+ * Копия из анонса, которую организатор уже завёл у нас сам: его событие на то же время с тем же контактом. В ленты
+ * она не идёт — иначе одно занятие показано дважды (сборщик склеивает анонсы только с собранными событиями). Страница
+ * копии по старой ссылке открывается.
+ */
+const coveredByOwn = sql`(${events.user_id} is null and ${events.telegram_username} is not null and exists (
+  select 1 from events own where own.user_id is not null and own.id <> ${events.id} and own.start_at = ${events.start_at}
+    and lower(own.telegram_username) = lower(${events.telegram_username}) and own.status = 'published' and own.visibility = 'public'))`;
+/** В лентах афиши: в афише и не копия события организатора. */
+const published = and(inShowcase, sql`not ${coveredByOwn}`)!;
 /** Событие, по которому команда принимает решение об афише: внешнее или публичное событие организатора. */
 const submitted = isNotNull(events.showcase_status);
 /** Подтвердить как своё можно только событие, которое команда одобрила: контакт в непроверенном анонсе мог подставить кто угодно. */
@@ -523,7 +532,7 @@ async function findShowcaseEvent(db: Db | Tx, slug: string, where?: SQL): Promis
 
 /** Одно событие афиши. Прошедшее тоже отдаём: ссылка на него могла разойтись. `anyStatus` — для команды: и неопубликованное. */
 export async function getCollectedEvent(db: Db, slug: string, anyStatus = false): Promise<CollectedEventItem> {
-  const row = await findShowcaseEvent(db, slug, anyStatus ? submitted : published);
+  const row = await findShowcaseEvent(db, slug, anyStatus ? submitted : inShowcase);
   if (!row) throw new AppError('not_found', 404);
   const [h] = row.telegram_username ? await db.select().from(hosts).where(eq(hosts.username, row.telegram_username)) : [];
   // Сколько человек нажали «Записаться»: гости, которых организатор ещё не подтвердил.

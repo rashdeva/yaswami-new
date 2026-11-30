@@ -4215,3 +4215,25 @@ test('контакты организатора: клиенты, записав�
   assert.deepEqual(entries.map((c) => [c.first_name, c.practices, c.event_approved_count, c.event_pending_count]), [['Клиент', ['Массаж спины'], 0, 0]]);
   await db.delete(hosts).where(eq(hosts.id, profile!.id));
 });
+
+test('собранная копия события, которое организатор завёл сам, в ленты не идёт', async () => {
+  await db.delete(eventsTable).where(isNotNull(eventsTable.external_id));
+  const at = new Date(Date.now() + 3 * 86_400_000);
+  const seed = (n: number, telegram_username: string) => ({
+    external_id: `telegram:qigonfitness/${n}#0`, channel: 'qigonfitness', starts_at: at, status: 'published' as const, telegram_username,
+    announcement: { url: `https://t.me/qigonfitness/${n}` },
+    event: { title: 'Цигун', description: '', starts_at: at.toISOString(), ends_at: null, place: null, address: null, price: null, tags: [], telegram_username, whatsapp_phone: null, url: null },
+  });
+  await insertCollected([seed(93, 'renatatrener'), seed(94, 'other_master')]);
+  await call(tma(95, 'Рената'), 'GET', '/me');
+  await db.insert(eventsTable).values({
+    id: 'e_qigong', user_id: await uid(95), kind: 's', name: 'Цигун: дыхание', start_at: at, timezone: 'Asia/Ho_Chi_Minh', city_id: 'danang',
+    status: 'published', visibility: 'public', platform: 'yaswami', telegram_username: 'RenataTrener',
+  });
+  const ids = ((await (await app.request('/collected-events')).json()) as CollectedEventItem[]).map((e) => e.id);
+  assert.equal(ids.includes('qigonfitness-93-0'), false, 'копия у организатора — только его событие');
+  assert.equal(ids.includes('qigonfitness-94-0'), true, 'у другого мастера в то же время — своё занятие');
+  // По старой ссылке копия открывается.
+  assert.equal((await app.request('/collected-events/qigonfitness-93-0')).status, 200);
+  await db.delete(eventsTable).where(eq(eventsTable.id, 'e_qigong'));
+});
