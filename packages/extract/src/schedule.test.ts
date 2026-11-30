@@ -64,3 +64,15 @@ test('перепост из агрегатора склеивается заня
   assert.equal(pairs[1]?.external_id, 'telegram:danang_tysa/82394#fysm', 'FYSM к FYSM');
   assert.equal(pairs.filter(Boolean).length, 2, 'остальные занятия — новые события');
 });
+
+test('один анонс в двух каналах: ИИ взял то сбор, то начало — одно событие; соседние занятия студии — разные', () => {
+  const karaoke = {
+    title: 'Vinegrette Karaoke Battle (Отборочный тур)', description: '', starts_at: '2026-12-04T20:00:00+07:00', ends_at: null, place: 'Vinegrette',
+    address: null, price: null, tags: [], telegram_username: 'misterbrightside111', whatsapp_phone: null, url: null,
+  };
+  assert.equal(isSameEvent(karaoke, { ...karaoke, starts_at: '2026-12-04T19:30:00+07:00' }), true, 'сбор с 19:30, начало в 20:00');
+  assert.equal(isSameEvent(karaoke, { ...karaoke, starts_at: '2026-12-04T22:00:00+07:00' }), false, 'два часа — уже другое');
+  assert.equal(isSameEvent(karaoke, { ...karaoke, starts_at: '2026-12-04T19:30:00+07:00', telegram_username: 'someone' }), false, 'без общего контакта');
+  const hatha = { ...karaoke, title: 'YOGA Hatha', starts_at: '2026-12-04T10:00:00+07:00', telegram_username: 'yoga_club_da_nang' };
+  assert.equal(isSameEvent(hatha, { ...hatha, title: 'YOGA FYSM', starts_at: '2026-12-04T09:00:00+07:00' }), false, 'занятие часом раньше — другое');
+});
