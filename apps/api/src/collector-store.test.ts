@@ -209,10 +209,12 @@ test('сборщик: аккаунты и очередь отправки', asyn
 test('сборщик: Запросы организаторов и Находки', async () => {
   await sql`insert into users (id, first_name, lang, timezone) values (601, 'Маша', 'ru', 'Asia/Ho_Chi_Minh')`;
   const [host] = await sql`insert into hosts (telegram_id, username, name, user_id) values (601, 'masha', 'Маша', 601) returning id`;
+  await sql`insert into user_identities (provider, subject, user_id) values ('telegram', '601', 601)`;
   const [stranger] = await sql`insert into hosts (telegram_id, username, name) values (602, 'nobody', 'Никто') returning id`;
-  const [search] = await sql`insert into host_searches (host_id, query) values (${host!.id}, 'ищут массаж') returning id`;
-  await sql`insert into host_searches (host_id, query, status) values (${host!.id}, 'выключен', 'paused')`;
-  await sql`insert into host_searches (host_id, query) values (${stranger!.id}, 'не подтверждён')`; // организатор не входил — не ищем
+  await sql`insert into users (id, first_name, lang, timezone) values (602, 'Кто-то', 'ru', 'Asia/Ho_Chi_Minh')`;
+  const [search] = await sql`insert into host_searches (user_id, host_id, query) values (601, ${host!.id}, 'ищут массаж') returning id`;
+  await sql`insert into host_searches (user_id, host_id, query, status) values (601, ${host!.id}, 'выключен', 'paused')`;
+  await sql`insert into host_searches (user_id, host_id, query) values (602, ${stranger!.id}, 'не подтверждён')`; // организатор не входил — не ищем
 
   assert.deepEqual((await store.activeSearches()).map((s: any) => [s.id, s.query, s.keywords, s.host_telegram_id]), [[search!.id, 'ищут массаж', null, 601]]);
   // Текст сменился, пока ИИ думал, — старые слова не пишем.
@@ -226,11 +228,15 @@ test('сборщик: Запросы организаторов и Находк�
   assert.deepEqual((await sql`select author_id::int, author_name, author_username, text from host_search_matches`).map((r) => ({ ...r })), [{ author_id: 42, author_name: 'Лена', author_username: null, text: 'Нужен массаж' }]);
 
   // Разовый поиск: в постоянные не попадает; сборщик берёт его один раз и отмечает сделанным.
-  const [once] = await sql`insert into host_searches (host_id, query, status) values (${host!.id}, 'хотят петь', 'queued') returning id`;
+  const [once] = await sql`insert into host_searches (user_id, host_id, city_id, query, status) values (601, ${host!.id}, 'danang', 'хотят петь', 'queued') returning id`;
   assert.deepEqual((await store.activeSearches()).map((s: any) => s.id), [search!.id]);
   assert.deepEqual((await store.queuedSearches()).map((s: any) => [s.id, s.query, s.keywords, s.host_telegram_id, s.city_id]), [[once!.id, 'хотят петь', null, 601, 'danang']]);
   await store.saveSearchMatch({ ...match, search_id: once!.id, message_id: 2, photo_url: 'https://media.test/people/42-ab.jpg' });
   assert.equal((await sql`select author_photo_url from host_search_matches where search_id = ${once!.id}`)[0]!.author_photo_url, 'https://media.test/people/42-ab.jpg');
+  // Без страницы организатора тоже ищем: Telegram — его вход, город — запомненный при запуске.
+  const [solo] = await sql`insert into host_searches (user_id, city_id, query, status) values (601, 'danang', 'ищут няню', 'queued') returning id`;
+  assert.deepEqual((await store.queuedSearches()).map((s: any) => [s.id, s.host_telegram_id]), [[once!.id, 601], [solo!.id, 601]]);
+  await store.searchDone(solo!.id);
   await store.searchDone(once!.id);
   assert.deepEqual([(await store.queuedSearches()).length, (await sql`select status from host_searches where id = ${once!.id}`)[0]!.status], [0, 'done']);
 });

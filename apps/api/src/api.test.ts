@@ -3421,8 +3421,9 @@ test('Запросы организатора: предложения по Pract
   const masha = tma(9101, 'Маша');
   const other = tma(9102, 'Другой');
 
-  // Не организатор — отказ; организатор становится подтверждённым, когда входит (auth.ts).
-  assert.equal((await call(tma(9103, 'Гость'), 'GET', '/host-searches')).status, 403);
+  // Не организатор видит только свои разовые поиски — предлагать ему не из чего; организатор становится подтверждённым, когда входит (auth.ts).
+  assert.deepEqual(((await (await call(tma(9103, 'Гость'), 'GET', '/host-searches')).json()) as HostSearchList).entries, []);
+  assert.equal((await call(tma(9103, 'Гость'), 'POST', '/host-searches', { query: 'ищут массаж' })).status, 403, 'постоянный Запрос — только организатору');
   assert.ok(((await (await call(masha, 'GET', '/me')).json()) as Me).host_id);
 
   const suggested = (await (await call(masha, 'GET', '/host-searches')).json()) as HostSearchList;
@@ -3481,6 +3482,8 @@ test('разовый поиск людей: только с возможност
     const ran = await call(anton, 'POST', '/host-searches/run', { query: 'хотят научиться петь' });
     const search = (await ran.json()) as HostSearch;
     assert.deepEqual([ran.status, search.query, search.status, search.keywords], [201, 'хотят научиться петь', 'queued', null], 'ждёт сборщика');
+    const [antonHost] = await db.select().from(hosts).where(eq(hosts.telegram_id, 9111));
+    assert.deepEqual([search.user_id, search.host_id, search.city_id], [await uid(9111), antonHost!.id, antonHost!.city_id], 'ищем в городе организатора');
     assert.equal((await list()).runs_left, 0);
     const again = await call(anton, 'POST', '/host-searches/run', { query: 'ищут уроки вокала' });
     assert.deepEqual([again.status, await again.json()], [429, { error: 'runs_limit' }]);
@@ -3511,8 +3514,13 @@ test('разовый поиск людей: только с возможност
     assert.equal((await app.request('/internal/host-search-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ search_id: search.id }) })).status, 403, 'без секрета сборщика — отказ');
     settings.collectorSecret = '';
 
-    // Не организатор — отказ, даже с возможностью; пустой запрос — ошибка входа.
-    assert.equal((await call(tma(9112, 'Гость'), 'POST', '/host-searches/run', { query: 'хотят петь' })).status, 403);
+    // Страница организатора не нужна: ищем в городе по умолчанию, пока человек не выбрал свой; лимит — его собственный.
+    const guest = await call(tma(9112, 'Гость'), 'POST', '/host-searches/run', { query: 'хотят петь' });
+    const solo = (await guest.json()) as HostSearch;
+    assert.deepEqual([guest.status, solo.user_id, solo.host_id, solo.city_id], [201, await uid(9112), null, settings.defaultCityId]);
+    const mine = ((await (await call(tma(9112, 'Гость'), 'GET', '/host-searches')).json()) as HostSearchList);
+    assert.deepEqual([mine.entries.map((e) => e.id), mine.runs_left], [[solo.id], 1]);
+    // Пустой запрос — ошибка входа.
     assert.equal((await call(anton, 'POST', '/host-searches/run', { query: 'а' })).status, 400);
   } finally {
     [settings.featuresOn, settings.hostSearchRuns] = [features, runs];

@@ -458,11 +458,14 @@ export function createStore(url) {
       select s.id, s.query, s.keywords, h.telegram_id::float8 as host_telegram_id
       from host_searches s join hosts h on h.id = s.host_id
       where s.status = 'active' and h.user_id is not null`,
-    /** Разовые поиски людей, которые ждут прохода по истории чатов: что ищут, слова, кто организатор и его город. */
+    /**
+     * Разовые поиски людей, которые ждут прохода по истории чатов: что ищут, слова, Telegram того, кто ищет (его
+     * сообщения не Находки), и город, запомненный при запуске. Запустить мог и человек без страницы организатора.
+     */
     queuedSearches: () => sql`
-      select s.id, s.query, s.keywords, h.telegram_id::float8 as host_telegram_id, h.city_id
-      from host_searches s join hosts h on h.id = s.host_id
-      where s.status = 'queued' and h.user_id is not null order by s.created_at`,
+      select s.id, s.query, s.keywords, i.subject::float8 as host_telegram_id, s.city_id
+      from host_searches s left join user_identities i on i.user_id = s.user_id and i.provider = 'telegram'
+      where s.status = 'queued' order by s.created_at`,
     /** Разовый поиск сделан: Находки записаны, больше не ищется. */
     searchDone: (id) => sql`update host_searches set status = 'done' where id = ${id} and status = 'queued'`,
     /** Ключевые слова Запроса — только если текст не сменился, пока ИИ думал. */

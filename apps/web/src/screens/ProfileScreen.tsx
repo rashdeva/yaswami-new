@@ -24,7 +24,7 @@ interface Props {
   /** Кнопка «назад» на странице; null — её рисует Telegram. */
   onBack: (() => void) | null;
   onSettings: () => void;
-  /** Разовый поиск людей: открыт возможностью people_search; null — карточки нет. */
+  /** Разовый поиск людей: открыт возможностью people_search, страница организатора не нужна; null — карточки нет. */
   onPeople: (() => void) | null;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
@@ -38,12 +38,14 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   useEffect(() => { document.title = 'Профиль — Я с вами'; }, []);
   const back = onBack && <button className="back" onClick={onBack}>← Все события</button>;
   const settings = <HeroButton icon="settings" label="Настройки" onClick={onSettings} />;
+  // Поиск людей — сразу под шапкой; у организатора внутри его страницы (OwnHost), у остальных — под аватаркой.
+  const people = onPeople && <PeopleSearchCard onOpen={onPeople} />;
   return (
     <>
       {hostId ? (
         <OwnHost id={hostId} city={city} back={back} settings={settings} onPeople={onPeople} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
-          fallback={<Plain name={name} city={city} back={back} settings={settings} />} />
-      ) : <Plain name={name} city={city} back={back} settings={settings} />}
+          fallback={<><Plain name={name} city={city} back={back} settings={settings} />{people}</>} />
+      ) : <><Plain name={name} city={city} back={back} settings={settings} />{people}</>}
 
       {!name && (
         <div className="state">

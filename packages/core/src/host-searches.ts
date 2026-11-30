@@ -12,7 +12,12 @@ export type HostSearchStatus = (typeof HOST_SEARCH_STATUSES)[number];
 
 export interface HostSearch {
   id: string;
-  host_id: string;
+  /** Чей поиск (наш id пользователя). */
+  user_id: number;
+  /** Профиль организатора; null — разовый поиск запустил человек без страницы организатора. */
+  host_id: string | null;
+  /** Разовый поиск: город, в чатах которого ищем, — запомнен при запуске; у постоянного Запроса null. */
+  city_id: string | null;
   query: string;
   status: HostSearchStatus;
   /** Корни слов, по которым сборщик отбирает сообщения до ИИ. null — сборщик их ещё не вывел из `query`. */
