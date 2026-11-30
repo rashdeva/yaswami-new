@@ -29,6 +29,8 @@ import { PeopleScreen } from '@/screens/PeopleScreen';
 import { UserScreen } from '@/screens/UserScreen';
 import { UsersScreen } from '@/screens/UsersScreen';
 import { CitiesScreen } from '@/screens/CitiesScreen';
+import { NewsListScreen } from '@/screens/NewsListScreen';
+import { NewsScreen } from '@/screens/NewsScreen';
 import { SourcesScreen } from '@/screens/SourcesScreen';
 import { TopicsScreen } from '@/screens/TopicsScreen';
 import { ShowcaseScreen } from '@/screens/ShowcaseScreen';
@@ -217,6 +219,18 @@ const sources = createRoute({ getParentRoute: () => root, path: '/sources', comp
 const topics = createRoute({ getParentRoute: () => root, path: '/topics', component: TopicsScreen });
 const cities = createRoute({ getParentRoute: () => root, path: '/cities', component: CitiesScreen });
 
+// --- Новости сервиса (ADR-0016)
+function NewsListPage() {
+  const navigate = useNavigate();
+  return <NewsListScreen onOpen={(id) => void navigate({ to: '/news/$id', params: { id } })} />;
+}
+const newsList = createRoute({ getParentRoute: () => root, path: '/news', component: NewsListPage });
+function NewsPage() {
+  const { id } = newsItem.useParams();
+  return <NewsScreen key={id} id={id} />;
+}
+const newsItem = createRoute({ getParentRoute: () => root, path: '/news/$id', component: NewsPage });
+
 /** Витрина города (ADR-0009); город — в адресе (?city=), без него — город по умолчанию. */
 function ShowcasePage() {
   const fallback = useDefaultCity();
@@ -231,7 +245,7 @@ const showcase = createRoute({
 
 // Сервер отдаёт админку по /admin (apps/api/src/main.ts), Vite — с base: '/admin/'.
 export const router = createRouter({
-  routeTree: root.addChildren([people, feed, agents, hosts, host, events, eventNew, event, catalog, catalogItem, users, user, activity, sources, topics, cities, showcase, actions, action, accounts]),
+  routeTree: root.addChildren([people, feed, agents, hosts, host, events, eventNew, event, catalog, catalogItem, users, user, activity, sources, topics, cities, newsList, newsItem, showcase, actions, action, accounts]),
   basepath: '/admin',
 });
 

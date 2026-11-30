@@ -1,6 +1,6 @@
 // Клиент API админки: единственное место, где есть fetch. Формы запросов и ответов — из @yaswami/core.
 import type {
-  AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
+  AdminNews, NewsCreateInput, NewsUpdateInput, AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
   AdminEventCreateInput, AppConfig, AdminEventItem, AdminEventListInput, AdminEventUpdateInput, AdminEventView, City, CityCreateInput, CityUpdateInput, HostCreateInput, SourceCreateInput, AdminFeedback, AdminGuest, AdminGuestUpdateInput, AdminHostView, AdminOverview, AdminShelf, AdminSource, AdminTopic, CollectedEventItem, ShelfCreateInput, ShelfUpdateInput, TopicCandidate, TopicCreateInput, TopicUpdateInput,
   AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
   InboxFeed, InboxSendInput, Message, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
@@ -37,6 +37,10 @@ const MESSAGES: Record<string, string> = {
   default_city: 'Город по умолчанию в архив не отправить: на нём держится всё, у чего город не указан',
   city_not_found: 'Такого города нет: добавьте его в «Городах»',
   shelf_empty: 'У полки нет ни правила, ни событий',
+  news_sent: 'Новость уже отправлена: её не правят и второй раз не отправляют',
+  news_audience_empty: 'Сейчас эту новость получить некому',
+  no_bot_chat: 'Бот не может вам написать: откройте его в Telegram и нажмите «Старт»',
+  telegram_failed: 'Telegram не принял сообщение. Попробуйте ещё раз',
   shelf_locked: 'Полка закреплена командой: куратор её не меняет',
   showcase_draft: 'Витрина города в режиме черновика: куратор только предлагает полки',
   too_many_changes: 'Куратор исчерпал изменения витрины на сегодня',
@@ -65,7 +69,7 @@ const MESSAGES: Record<string, string> = {
   illustrator_off: 'Иллюстратор не подключён: ролик заказать не у кого',
   not_approved: 'Сначала одобрите событие',
   bad_image_url: 'Картинку можно взять только из хранилища xAI (files-cdn.x.ai, imgen.x.ai)',
-  bad_image: 'По ссылке не картинка или она слишком большая',
+  bad_image: 'Это не картинка (PNG или JPEG) или она слишком большая',
 };
 
 export type Issue = { path?: (string | number)[]; message?: string };
@@ -205,6 +209,12 @@ export const api = {
 
   // Витрина из полок (ADR-0009). События города для ручной полки — тот же список, что видит гость.
   shelves: (city: string) => request<Wire<AdminShelf>[]>('GET', `/admin/shelves${qs({ city_id: city })}`),
+  news: () => request<Wire<AdminNews>[]>('GET', '/admin/news'),
+  newsGet: (news: string) => request<Wire<AdminNews>>('GET', `/admin/news/${id(news)}`),
+  newsCreate: (input: NewsCreateInput) => request<Wire<AdminNews>>('POST', '/admin/news', input),
+  newsUpdate: (news: string, input: NewsUpdateInput) => request<Wire<AdminNews>>('PATCH', `/admin/news/${id(news)}`, input),
+  newsTest: (news: string) => request<{ ok: true }>('POST', `/admin/news/${id(news)}/test`, {}),
+  newsSend: (news: string) => request<Wire<AdminNews>>('POST', `/admin/news/${id(news)}/send`, {}),
   shelfCreate: (input: ShelfCreateInput) => request<Wire<AdminShelf>>('POST', '/admin/shelves', input),
   shelfUpdate: (shelf: string, input: ShelfUpdateInput) => request<Wire<AdminShelf>>('PATCH', `/admin/shelves/${id(shelf)}`, input),
   shelfDelete: (shelf: string) => request<void>('DELETE', `/admin/shelves/${id(shelf)}`),

@@ -13,6 +13,7 @@ export * from './admin/users.ts';
 export * from './admin/sources.ts';
 export * from './admin/cities.ts';
 export * from './admin/topics.ts';
+export * from './admin/news.ts';
 export { getAdminAction, listAdminActions, undoAdminAction } from './audit.ts';
 
 /**

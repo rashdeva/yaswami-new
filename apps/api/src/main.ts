@@ -17,6 +17,7 @@ import { startFeedbackLoop } from './feedback.ts';
 import { startPracticeFeedbackLoop } from './practice-feedback.ts';
 import { startSubscriptionsLoop } from './subscriptions.ts';
 import { refreshTopics, startTopicsLoop } from './topics.ts';
+import { startNewsLoop } from './admin/news.ts';
 
 const { DATABASE_URL, BOT_TOKEN, APP_NAME = 'app', PORT = '3000', TG_CLIENT_SECRET = '', TELEGRAM_WEBHOOK_SECRET = '' } = process.env;
 const { publicUrl: PUBLIC_URL } = settings;
@@ -56,6 +57,7 @@ if (BOT_TOKEN) startSubscriptionsLoop(db);
 await refreshTopics(db);
 startTopicsLoop(db);
 startVideoLoop(db); // без роли illustrator (ILLUSTRATOR_URL пуст) ничего не делает
+startNewsLoop(db); // рассыльщик Новостей: раздаёт отправленные командой
 startCuratorLoop(db); // без роли curator (CURATOR_URL пуст) ничего не делает
 startLibrarianLoop(db); // без роли librarian (LIBRARIAN_URL пуст) ничего не делает
 

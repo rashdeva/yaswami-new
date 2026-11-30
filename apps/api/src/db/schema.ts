@@ -3,7 +3,7 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { Address, AdminAction, AdminEntity, City, Notification, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
+import type { Address, AdminAction, AdminEntity, AppScreen, NewsAudience, NewsDeliveryStatus, NewsStatus, City, Notification, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
 import { APPROVAL_STATUSES, CITY_LAUNCH_STATUSES, DEFAULT_CITY_ID, EVENT_KINDS, EVENT_PLATFORMS, EVENT_STATUSES, EVENT_VISIBILITIES, SHOWCASE_STATUSES,IDENTITY_PROVIDERS, JOINED_VIA, PRODUCT_CATEGORY_SLUGS, PRODUCT_STATUSES, SHARE_KINDS, SOURCE_APPROVAL_STATUSES, SOURCE_KINDS, SOURCE_SEARCH_STATUSES } from '@yaswami/core';
 
 const oneOf = (column: string, values: readonly string[]) =>
@@ -281,6 +281,45 @@ export const hosts = pgTable(
 );
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+// Новость сервиса (ADR-0016): что появилось нового, с картинкой и кнопкой. Картинка — JPEG до 1280px прямо в базе:
+// её забирает Telegram по адресу /api/news/<id>/image, и бакет для этого не нужен.
+export const news = pgTable(
+  'news',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    title: text().notNull(),
+    text: text().notNull(),
+    image: bytea(),
+    image_at: at('image_at'), // время картинки — в её адресе: новая картинка, новый адрес
+    button_label: text().notNull(),
+    screen: text().$type<AppScreen>().notNull(),
+    audience: text().$type<NewsAudience>().notNull(),
+    feature: text().$type<Feature>(),
+    status: text().$type<NewsStatus>().notNull().default('draft'),
+    sent_at: at('sent_at'),
+    created_at: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [check('news_status_check', sql`${t.status} in ('draft', 'sending', 'sent')`)],
+);
+
+// Доставка Новости одному человеку: очередь рассыльщика и его итог. Строки появляются при отправке — снимок аудитории.
+export const newsDeliveries = pgTable(
+  'news_deliveries',
+  {
+    news_id: uuid().notNull().references(() => news.id, { onDelete: 'cascade' }),
+    user_id: userId('user_id').notNull().references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    status: text().$type<NewsDeliveryStatus>().notNull().default('queued'),
+    error: text(), // почему не дошло или почему не отправляли
+    sent_at: at('sent_at'),
+    clicked_at: at('clicked_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.news_id, t.user_id] }),
+    index('news_deliveries_queue_idx').on(t.status, t.news_id),
+    check('news_deliveries_status_check', sql`${t.status} in ('queued', 'sent', 'failed', 'skipped')`),
+  ],
+);
 
 // Фото, которые храним у себя, — прямо в базе (ADR-0003). Только превью: JPEG ~320px, десятки килобайт, без оригиналов.
 // У пользователя фото одно (его аватар в Telegram). Фото сообщества организатора — в бакете, адресами в hosts.photos.

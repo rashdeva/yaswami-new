@@ -9,7 +9,7 @@ import type { AppConfig, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
-  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
+  CityFilterInput, EventUpdateInput, NewsCreateInput, NewsUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
@@ -88,6 +88,22 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
       if (!data) return c.json({ error: 'not_found' }, 404);
       return c.body(new Uint8Array(data), 200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' });
     });
+  // Новости сервиса (admin/news.ts, ADR-0016) — отдельными приложениями: общая цепочка упёрлась в предел глубины типов.
+  const newsImage: Hono<Env> = new Hono<Env>()
+    .get('/:id/image', async (c) => {
+      const data = await admin.getNewsImage(db, c.req.param('id'));
+      if (!data) return c.json({ error: 'not_found' }, 404);
+      return c.body(new Uint8Array(data), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' });
+    });
+  const userNews: Hono<Env> = new Hono<Env>()
+    .post('/:id/open', async (c) => c.json(await admin.openNews(db, c.var.actor, c.req.param('id'))));
+  const adminNews: Hono<Env> = new Hono<Env>()
+    .get('/', async (c) => c.json(await admin.listNews(db)))
+    .post('/', json(NewsCreateInput), async (c) => c.json(await admin.createNews(db, ctx(c), c.req.valid('json')), 201))
+    .get('/:id', async (c) => c.json(await admin.getNews(db, c.req.param('id'))))
+    .patch('/:id', json(NewsUpdateInput), async (c) => c.json(await admin.updateNews(db, ctx(c), c.req.param('id'), c.req.valid('json'))))
+    .post('/:id/test', async (c) => c.json(await admin.testNews(db, ctx(c), c.req.param('id'))))
+    .post('/:id/send', async (c) => c.json(await admin.sendNews(db, ctx(c), c.req.param('id'))));
   const adminTopics: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await admin.listAllTopics(db)))
     .get('/candidates', async (c) => c.json(await admin.listTopicCandidates(db, TopicCandidateListInput.parse(c.req.query()))))
@@ -173,6 +189,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
       return c.body(new Uint8Array(data), 200, { 'content-type': data[0] === 0x89 ? 'image/png' : 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' });
     });
   open.route('/topics', topics);
+  open.route('/news', newsImage);
   open.route('/showcase', showcase);
   const app = open
     .post('/telegram/webhook', async (c) => {
@@ -431,6 +448,8 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   app.route('/me/host', selfHost);
   app.route('/admin/hosts', adminHostFeedback);
   app.route('/sources', userSources); // после входа и запрета токенам ролей: только вошедшему человеку
+  app.route('/news', userNews); // после входа: нажатие считается за вошедшим
+  app.route('/admin/news', adminNews); // после `.use('/admin/*')`: только команде
   app.route('/admin/topics', adminTopics); // после `.use('/admin/*')`: только команде
   app.route('/admin/source-searches', adminSourceSearches);
   app.route('/admin/shelves', adminShelves);

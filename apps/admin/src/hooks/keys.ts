@@ -36,4 +36,7 @@ export const keys = {
   /** Полки витрины города и его предстоящие события (для ручной полки). */
   shelves: (city: string) => ['shelves', city],
   cityEvents: (city: string) => ['city-events', city],
+  /** Новости сервиса (ADR-0016) и одна Новость. */
+  news: ['news'],
+  newsItem: (id: string) => ['news', id],
 } as const;
