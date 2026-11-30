@@ -8,7 +8,7 @@ import postgres from 'postgres';
 import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
-import { BOT_MEDIA_MAX_BYTES, collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
 import type { CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
@@ -1656,15 +1656,17 @@ test('ответ файлом: голосовое уходит голосовы�
     assert.match(puts[0]!.key, /^inbox\/bot\/73\/[0-9a-f-]{36}\.ogg$/);
     assert.deepEqual(voice, { type: 'voice', url: `https://media.test/${puts[0]!.key}`, mime_type: 'audio/ogg', duration: 4, file_name: null, width: null, height: null });
     assert.equal((await upload(id, 'type=voice', Buffer.from('<html>'), 'text/html')).status, 400, 'не звук — отказ');
-    assert.equal((await upload(id, 'type=video', Buffer.alloc(BOT_MEDIA_MAX_BYTES + 1), 'video/mp4')).status, 413, 'боту — не больше 20 МБ');
+    assert.equal((await upload(id, 'type=video', Buffer.alloc(MEDIA_MAX_BYTES + 1), 'video/mp4')).status, 413, 'больше 50 МБ — отказ');
+    // 20 МБ с лишним боту можно: Telegram забирает по ссылке только до 20 МБ, поэтому бот загружает файл сам.
+    assert.equal((await upload(id, 'type=video', Buffer.alloc(21_000_000), 'video/mp4')).status, 200);
 
     sent.length = 0;
     assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { media: [voice] })).status, 204);
-    assert.deepEqual(sent, [['sendVoice', { chat_id: 73, voice: voice.url, duration: 4 }]]);
+    assert.deepEqual(sent.map(([m, b]) => [m, { ...b, voice: (b.voice as Blob).type }]), [['sendVoice', { chat_id: 73, voice: 'audio/ogg', duration: 4 }]]);
     const video = (await (await upload(id, 'type=video&duration=12&width=720&height=1280&file_name=clip.mp4', Buffer.from('mp4'), 'video/mp4')).json()) as OutgoingMedia;
     sent.length = 0;
     assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { text: 'Вот как было', media: [video] })).status, 204);
-    assert.deepEqual(sent, [['sendVideo', { chat_id: 73, video: video.url, caption: 'Вот как было', duration: 12, width: 720, height: 1280, supports_streaming: true }]]);
+    assert.deepEqual(sent.map(([m, b]) => [m, { ...b, video: (b.video as Blob).type }]), [['sendVideo', { chat_id: 73, video: 'video/mp4', caption: 'Вот как было', duration: 12, width: 720, height: 1280, supports_streaming: true }]]);
     const thread = (await (await call(admin, 'GET', `/admin/conversations/${id}/messages`)).json()) as Message[];
     assert.deepEqual(thread.slice(-2).map((m) => [m.text, m.meta?.media?.[0]?.type, m.meta?.media?.[0]?.url]), [['', 'voice', voice.url], ['Вот как было', 'video', video.url]]);
 

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Conversation, MediaUploadInput, MessageMedia, MessageMediaInput, MessageMediaType, OutgoingMedia } from '@yaswami/core';
-import { ACCOUNT_MEDIA_MAX_BYTES, BOT_MEDIA_MAX_BYTES, hasSpeech, inboxMediaKey, mediaExt } from '@yaswami/core';
+import { hasSpeech, inboxMediaKey, mediaExt, MEDIA_MAX_BYTES } from '@yaswami/core';
 import { bucket } from './bucket.ts';
 import { AppError } from './services.ts';
 import { settings } from './settings.ts';
@@ -147,7 +147,7 @@ export async function uploadOutgoingMedia(conversation: Conversation, input: Med
   const b = bucket();
   if (!b) throw new AppError('media_unavailable', 503);
   if (!data.length) throw new AppError('empty_file', 400);
-  if (data.length > (conversation.channel === 'bot' ? BOT_MEDIA_MAX_BYTES : ACCOUNT_MEDIA_MAX_BYTES)) throw new AppError('too_large', 413);
+  if (data.length > MEDIA_MAX_BYTES) throw new AppError('too_large', 413);
   let file = data;
   let type = mime.split(';')[0]!.trim().toLowerCase();
   if (input.type === 'voice') {
@@ -171,4 +171,14 @@ export async function uploadOutgoingMedia(conversation: Conversation, input: Med
     type: input.type, url, mime_type: type, duration: input.duration ? Math.round(input.duration) : null,
     file_name: input.file_name?.replace(/\.[a-z0-9]+$/i, `.${ext}`) ?? null, width: input.width ?? null, height: input.height ?? null,
   };
+}
+
+/**
+ * Наш файл из бакета — для загрузки боту. По ссылке Telegram забирает боту файлы только до 20 МБ, а загрузкой — до 50:
+ * поэтому качаем сами и отдаём файлом. Адрес уже проверен (fromOurBucket).
+ */
+export async function bucketFile(url: string, type: string): Promise<Blob> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new AppError('media_unavailable', 503);
+  return new Blob([await res.arrayBuffer()], { type });
 }
