@@ -29,15 +29,13 @@ interface Props {
   onOpenCollected: (event: CollectedEventItem) => void;
   /** Создать событие; null — человеку создание не открыто, кнопки нет. */
   onNew: (() => void) | null;
-  /** Поиск людей под запросы организатора; null — человек не подтверждённый организатор, кнопки нет. */
-  onPeople: (() => void) | null;
   onKind: (kind: Event['kind']) => void;
 }
 
 /** Строка списка: свои события и собранные выглядят одинаково. */
 interface Row { key: string; kind: Event['kind']; icon: string; topic?: string; cover?: string | null; title: string; note: string; start: string; /** Дата и время «на стене» в поясе события: по ним день и время в списке. */ wall: string; past: boolean; open: () => void }
 
-export function ListScreen({ events, collected, lead, tail, onOpen, onOpenCollected, onNew, onPeople, onKind }: Props) {
+export function ListScreen({ events, collected, lead, tail, onOpen, onOpenCollected, onNew, onKind }: Props) {
   useTopics(); // иконки и цвета тем — из базы: перерисоваться, когда пришли
   // Событие считается прошедшим через три часа после начала (или после конца, если он задан).
   const now = Date.now();
@@ -80,7 +78,6 @@ export function ListScreen({ events, collected, lead, tail, onOpen, onOpenCollec
   return (
     <>
       <h2>Мои события</h2>
-      {onPeople && <div className="chips"><button className="chip" onClick={onPeople}>🔎 Поиск людей</button></div>}
       {lead}
       {days.map((list) => {
         const label = dayLabel(list[0]!.wall);

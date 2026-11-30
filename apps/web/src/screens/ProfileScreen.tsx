@@ -11,6 +11,7 @@ import { useHost } from '../hooks/useHosts.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { shareLink } from '../share.ts';
 import { HostProfile } from './HostProfile.tsx';
+import { PeopleSearchCard } from '../components/PeopleSearchCard.tsx';
 
 interface Props {
   /** Имя вошедшего; null — гость без входа. */
@@ -23,6 +24,8 @@ interface Props {
   /** Кнопка «назад» на странице; null — её рисует Telegram. */
   onBack: (() => void) | null;
   onSettings: () => void;
+  /** Разовый поиск людей: открыт возможностью people_search; null — карточки нет. */
+  onPeople: (() => void) | null;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
@@ -30,7 +33,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onOpenEvent, onOpenProduct, toast, children }: Props) {
+export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onPeople, onOpenEvent, onOpenProduct, toast, children }: Props) {
   useViewed('profile_opened');
   useEffect(() => { document.title = 'Профиль — Я с вами'; }, []);
   const back = onBack && <button className="back" onClick={onBack}>← Все события</button>;
@@ -38,7 +41,7 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   return (
     <>
       {hostId ? (
-        <OwnHost id={hostId} city={city} back={back} settings={settings} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
+        <OwnHost id={hostId} city={city} back={back} settings={settings} onPeople={onPeople} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
           fallback={<Plain name={name} city={city} back={back} settings={settings} />} />
       ) : <Plain name={name} city={city} back={back} settings={settings} />}
 
@@ -71,6 +74,7 @@ interface OwnHostProps {
   city: string;
   back: ReactNode;
   settings: ReactNode;
+  onPeople: (() => void) | null;
   fallback: ReactNode;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
@@ -78,7 +82,7 @@ interface OwnHostProps {
 }
 
 /** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
-function OwnHost({ id, city, back, settings, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
+function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
@@ -88,6 +92,11 @@ function OwnHost({ id, city, back, settings, fallback, onOpenEvent, onOpenProduc
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
       tools={<><HeroButton icon="share" label="Поделиться профилем" onClick={share} />{settings}</>}
-      lead={<div className="profile-share"><button className="cta alt" onClick={share}>Поделиться профилем</button></div>} />
+      lead={(
+        <>
+          {onPeople && <PeopleSearchCard onOpen={onPeople} />}
+          <div className="profile-share"><button className="cta alt" onClick={share}>Поделиться профилем</button></div>
+        </>
+      )} />
   );
 }

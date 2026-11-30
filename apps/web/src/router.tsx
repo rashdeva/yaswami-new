@@ -293,7 +293,6 @@ function MyEvents() {
   const { events, collected: seen, total, failed } = useMyEvents();
   const { onKind } = useShell();
   const { me } = useSession();
-  const canSearchPeople = useFeature('people_search');
   // Аудитория есть у того, кто ведёт события или услуги: у остальных запрос не делаем.
   const audience = useContacts(!!me?.host_id || (events ?? []).some((e) => e.is_host));
   if (failed) return <Failed error={failed} />;
@@ -307,7 +306,6 @@ function MyEvents() {
       onOpen={(id) => void navigate({ to: '/events/$id', params: { id } })}
       onOpenCollected={(item) => void navigate({ to: '/e/$id', params: { id: item.id } })}
       onNew={() => void navigate({ to: '/add' })}
-      onPeople={me?.host_id && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
       onKind={onKind}
     />
   );
@@ -317,12 +315,14 @@ function MyEvents() {
 function ProfilePage() {
   const navigate = useNavigate();
   const { me, canLogin, city } = useSession();
+  const canSearchPeople = useFeature('people_search');
   const { onBack, toast } = useShell();
   if (me === undefined) return <Spinner />;
   return (
     <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? null} city={city} toast={toast}
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
+      onPeople={me?.host_id && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
