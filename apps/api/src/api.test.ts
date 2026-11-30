@@ -4216,7 +4216,7 @@ test('контакты организатора: клиенты, записав�
   await db.delete(hosts).where(eq(hosts.id, profile!.id));
 });
 
-test('собранная копия события, которое организатор завёл сам, в ленты не идёт', async () => {
+test('событие, которое организатор завёл сам, в приоритете: копия из анонса отклонена и в ленты не идёт', async () => {
   await db.delete(eventsTable).where(isNotNull(eventsTable.external_id));
   const at = new Date(Date.now() + 3 * 86_400_000);
   const seed = (n: number, telegram_username: string) => ({
@@ -4224,16 +4224,23 @@ test('собранная копия события, которое органи�
     announcement: { url: `https://t.me/qigonfitness/${n}` },
     event: { title: 'Цигун', description: '', starts_at: at.toISOString(), ends_at: null, place: null, address: null, price: null, tags: [], telegram_username, whatsapp_phone: null, url: null },
   });
-  await insertCollected([seed(93, 'renatatrener'), seed(94, 'other_master')]);
-  await call(tma(95, 'Рената'), 'GET', '/me');
-  await db.insert(eventsTable).values({
-    id: 'e_qigong', user_id: await uid(95), kind: 's', name: 'Цигун: дыхание', start_at: at, timezone: 'Asia/Ho_Chi_Minh', city_id: 'danang',
-    status: 'published', visibility: 'public', platform: 'yaswami', telegram_username: 'RenataTrener',
+  // u95 — username организатора в тестовом входе.
+  await insertCollected([seed(93, 'U95'), seed(94, 'other_master')]);
+  const feed = async () => ((await (await app.request('/collected-events')).json()) as CollectedEventItem[]).map((e) => e.id);
+  assert.deepEqual(await feed(), ['qigonfitness-93-0', 'qigonfitness-94-0']);
+
+  const created = await call(tma(95, 'Рената'), 'POST', '/events', {
+    kind: 's', name: 'Цигун: дыхание', start_at: at.toISOString(), timezone: 'Asia/Ho_Chi_Minh', city_id: 'danang', visibility: 'public',
   });
-  const ids = ((await (await app.request('/collected-events')).json()) as CollectedEventItem[]).map((e) => e.id);
-  assert.equal(ids.includes('qigonfitness-93-0'), false, 'копия у организатора — только его событие');
-  assert.equal(ids.includes('qigonfitness-94-0'), true, 'у другого мастера в то же время — своё занятие');
-  // По старой ссылке копия открывается.
-  assert.equal((await app.request('/collected-events/qigonfitness-93-0')).status, 200);
-  await db.delete(eventsTable).where(eq(eventsTable.id, 'e_qigong'));
+  assert.equal(created.status, 201);
+  const status = async (id: string) => (await db.select({ s: eventsTable.showcase_status }).from(eventsTable).where(eq(eventsTable.id, id)))[0]!.s;
+  assert.deepEqual([await status('qigonfitness-93-0'), await status('qigonfitness-94-0')], ['rejected', 'published'], 'у другого мастера в то же время — своё занятие');
+  assert.deepEqual(await feed(), ['qigonfitness-94-0']);
+  // Отклонённая — как любая отклонённая командой: её страницы нет.
+  assert.equal((await app.request('/collected-events/qigonfitness-93-0')).status, 404);
+
+  // Команда вернула копию в афишу — в лентах её всё равно нет, пока у организатора есть своё событие.
+  await db.update(eventsTable).set({ showcase_status: 'published' }).where(eq(eventsTable.id, 'qigonfitness-93-0'));
+  assert.deepEqual(await feed(), ['qigonfitness-94-0']);
+  await db.delete(eventsTable).where(eq(eventsTable.id, ((await created.json()) as EventView).event.id));
 });
