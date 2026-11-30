@@ -135,3 +135,13 @@ export function pick<T extends { key: string }>(rows: T[], selected: string) {
 
 /** Подпись того, кто сейчас пишет: «печатает…» у человека, «Поддержка пишет…» у агента. */
 export const typingText = (t: Typing) => (t.who === 'user' ? 'печатает…' : `${t.agent ? AGENTS[t.agent].name : 'Агент'} пишет…`);
+
+/**
+ * В каком формате браузер запишет голосовое: ogg/opus (Firefox) сразу годится Telegram, webm (Chrome) и mp4 (Safari)
+ * сервер перекодирует. undefined — пусть браузер выберет сам.
+ */
+export const voiceMime = (supported: (type: string) => boolean) =>
+  ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(supported);
+
+/** Сколько идёт запись: «0:07», «1:23». */
+export const recordingTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
