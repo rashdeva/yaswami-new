@@ -105,16 +105,25 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-/** Загрузка файла телом запроса как есть (а не JSON): голосовое или видео для переписки. */
-async function upload<T>(path: string, file: Blob): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(BASE + path, { method: 'POST', headers: { ...auth, 'content-type': file.type || 'application/octet-stream' }, body: file });
-  } catch {
-    throw new ApiError('network');
-  }
-  if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'internal');
-  return (await res.json()) as T;
+/**
+ * Загрузка файла телом запроса как есть (а не JSON): голосовое или видео для переписки. Через XMLHttpRequest, а не fetch:
+ * только он сообщает, сколько уже ушло, — `onProgress` получает долю от 0 до 1. `signal` прерывает загрузку (`aborted`).
+ */
+function upload<T>(path: string, file: Blob, onProgress?: (share: number) => void, signal?: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', BASE + path);
+    for (const [name, value] of Object.entries({ ...auth, 'content-type': file.type || 'application/octet-stream' })) xhr.setRequestHeader(name, value);
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300
+      ? resolve(xhr.response as T)
+      : reject(new ApiError((xhr.response as { error?: string } | null)?.error ?? (xhr.status === 413 ? 'too_large' : 'internal'))));
+    xhr.onerror = () => reject(new ApiError('network'));
+    xhr.onabort = () => reject(new ApiError('aborted'));
+    signal?.addEventListener('abort', () => xhr.abort());
+    xhr.send(file);
+  });
 }
 
 /** Строка запроса без пустых значений; URLSearchParams кодирует `+` в смещении даты. */
@@ -152,8 +161,8 @@ export const api = {
   },
   inboxThread: (conversation: string) => request<Msg[]>('GET', `/admin/conversations/${id(conversation)}/messages`),
   /** Файл в бакет перед отправкой; ответ — вложение для `inboxSend`. */
-  inboxMediaUpload: (conversation: string, { blob, ...input }: Outgoing) =>
-    upload<OutgoingMedia>(`/admin/conversations/${id(conversation)}/media${qs(input)}`, blob),
+  inboxMediaUpload: (conversation: string, { blob, ...input }: Outgoing, onProgress?: (share: number) => void, signal?: AbortSignal) =>
+    upload<OutgoingMedia>(`/admin/conversations/${id(conversation)}/media${qs(input)}`, blob, onProgress, signal),
   inboxSend: (conversation: string, input: InboxSendInput) => request<void>('POST', `/admin/conversations/${id(conversation)}/messages`, input),
   inboxUpdate: (conversation: string, input: ConversationUpdateInput) => request<Wire<Conversation>>('PATCH', `/admin/conversations/${id(conversation)}`, input),
   draftSend: (message: string, input: DraftSendInput) => request<void>('POST', `/admin/messages/${id(message)}/send`, input),

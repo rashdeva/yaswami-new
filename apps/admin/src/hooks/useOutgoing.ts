@@ -1,6 +1,9 @@
-// Файл в ответ человеку: запись голосового с микрофона и видео с диска. Сам файл уходит при отправке (useInbox: send).
+// Файл в ответ человеку: запись голосового с микрофона и видео с диска. Файл начинает загружаться сразу, как только
+// его приложили (useAttachment), — к нажатию «Отправить» он обычно уже на сервере.
+import type { OutgoingMedia } from '@yaswami/core';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { api } from '../api.ts';
 import type { Outgoing } from '../api.ts';
 import { voiceMime } from '../lib/inbox.ts';
 
@@ -72,4 +75,53 @@ export function readVideo(blob: File): Promise<Outgoing> {
     video.onerror = () => done({}); // формат браузеру не знаком (бывает с mov) — без размеров, сервер переложит в mp4
     video.src = url;
   });
+}
+
+/** Приложенный файл: `progress` — доля загруженного (0…1), `error` — текст ошибки загрузки. */
+export interface Attachment {
+  file: Outgoing;
+  status: 'uploading' | 'done' | 'failed';
+  progress: number;
+  error?: string;
+}
+
+/**
+ * Вложение к ответу: `attach` сразу начинает загрузку в бакет и показывает прогресс, `remove` прерывает её,
+ * `retry` загружает заново после ошибки. `media` — обещание загрузки: его ждёт отправка, поэтому «Отправить» можно
+ * нажать, не дожидаясь конца. Сменился диалог — вложение выбрасываем: файл загружен в папку прежнего собеседника.
+ */
+export function useAttachment(conversation: string) {
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const job = useRef<{ media: Promise<OutgoingMedia>; abort: AbortController } | null>(null);
+
+  const start = (file: Outgoing) => {
+    job.current?.abort.abort();
+    const abort = new AbortController();
+    setAttachment({ file, status: 'uploading', progress: 0 });
+    const mine = (update: (a: Attachment) => Attachment) => setAttachment((a) => (a && a.file === file && !abort.signal.aborted ? update(a) : a));
+    const media = api.inboxMediaUpload(conversation, file, (progress) => mine((a) => ({ ...a, progress })), abort.signal);
+    media.then(
+      () => mine((a) => ({ ...a, status: 'done', progress: 1 })),
+      (e: unknown) => mine((a) => ({ ...a, status: 'failed', error: e instanceof Error ? e.message : String(e) })),
+    );
+    job.current = { media, abort };
+  };
+
+  const remove = () => {
+    job.current?.abort.abort();
+    job.current = null;
+    setAttachment(null);
+  };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => remove, [conversation]);
+
+  return {
+    attachment,
+    attach: start,
+    remove,
+    retry: () => attachment && start(attachment.file),
+    /** Обещание загрузки для отправки; после ошибки — null: отправлять нечего, пока не повторили. */
+    media: () => (attachment && attachment.status !== 'failed' ? job.current?.media ?? null : null),
+  };
 }

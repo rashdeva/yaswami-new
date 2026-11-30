@@ -156,7 +156,7 @@ export function PeopleScreen({ selected, agent, onSelect, onAgent }: Props) {
                   onSend={() => sendDraft({ id: draft.id, text: edited[draft.id], account_id: from(c).account })} onReject={() => rejectDraft(draft.id)} from={from(c)}
                 />
               )}
-              <Reply from={from(c)} onSend={(text, file, sent) => send({ id: c.id, text, file, account_id: from(c).account }, sent)} />
+              <Reply conversation={c.id} from={from(c)} onSend={(text, media, sent) => send({ id: c.id, text, media, account_id: from(c).account }, sent)} />
             </div>
           </>
         )}
