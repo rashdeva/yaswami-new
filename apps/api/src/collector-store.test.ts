@@ -443,3 +443,19 @@ test('сборщик: сброс отметок каналов организа�
   assert.equal((await store.cursors()).stretching_ns, undefined);
   assert.equal((await store.cursors()).danang, 50);
 });
+
+test('сборщик: анонс события, которое организатор уже завёл сам, отклонён и доверия к каналу не снимает', async () => {
+  const at = new Date(Date.now() + 5 * 86_400_000);
+  await sql`insert into users (id, first_name, lang, timezone) values (950, 'Рената', 'ru', 'UTC')`;
+  await sql`insert into events (id, user_id, kind, name, start_at, timezone, city_id, status, visibility, platform, telegram_username)
+    values ('e_own950', 950, 's', 'Цигун', ${at}, 'UTC', 'danang', 'published', 'public', 'yaswami', 'renatatrener')`;
+  const copy = (n: number, telegram_username: string) => ({
+    external_id: `telegram:qigong/${n}#0`, channel: 'qigong', city_id: 'danang', status: 'approved', announcement: { url: `https://t.me/qigong/${n}` },
+    event: { ...event, title: 'Цигун', starts_at: at.toISOString(), telegram_username },
+  });
+  await store.upsert(copy(1, '@RenataTrener'));
+  await store.upsert(copy(2, 'other_master'));
+  const status = async (n: number) => (await sql`select showcase_status from events where external_id = ${`telegram:qigong/${n}#0`}`)[0]!.showcase_status;
+  assert.deepEqual([await status(1), await status(2)], ['rejected', 'approved']);
+  assert.deepEqual(await store.trustedChannels(1), ['qigong']);
+});

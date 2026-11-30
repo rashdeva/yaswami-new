@@ -165,7 +165,16 @@ const notStarted = sql`(${events.start_at} >= now() or (${events.time_tbd} and $
  * Только такое попадает в ленту, на страницу события и в каталог для агентов.
  */
 export const inShowcase = and(eq(events.showcase_status, 'published'), eq(events.visibility, 'public'), eq(events.status, 'published'))!;
-const published = inShowcase;
+/**
+ * Копия из анонса, которую организатор уже завёл у нас сам: его событие на то же время с тем же контактом. Такую копию
+ * отклоняем сразу (rejectCollectedCopies, в сборщике — upsert); здесь страховка: в ленты она не идёт, даже если команда
+ * вернула её в афишу, — иначе одно занятие показано дважды.
+ */
+const coveredByOwn = sql`(${events.user_id} is null and ${events.telegram_username} is not null and exists (
+  select 1 from events own where own.user_id is not null and own.id <> ${events.id} and own.start_at = ${events.start_at}
+    and lower(own.telegram_username) = lower(${events.telegram_username}) and own.status = 'published' and own.visibility = 'public'))`;
+/** В лентах афиши: в афише и не копия события организатора. */
+const published = and(inShowcase, sql`not ${coveredByOwn}`)!;
 /** Событие, по которому команда принимает решение об афише: внешнее или публичное событие организатора. */
 const submitted = isNotNull(events.showcase_status);
 /** Подтвердить как своё можно только событие, которое команда одобрила: контакт в непроверенном анонсе мог подставить кто угодно. */
@@ -523,7 +532,7 @@ async function findShowcaseEvent(db: Db | Tx, slug: string, where?: SQL): Promis
 
 /** Одно событие афиши. Прошедшее тоже отдаём: ссылка на него могла разойтись. `anyStatus` — для команды: и неопубликованное. */
 export async function getCollectedEvent(db: Db, slug: string, anyStatus = false): Promise<CollectedEventItem> {
-  const row = await findShowcaseEvent(db, slug, anyStatus ? submitted : published);
+  const row = await findShowcaseEvent(db, slug, anyStatus ? submitted : inShowcase);
   if (!row) throw new AppError('not_found', 404);
   const [h] = row.telegram_username ? await db.select().from(hosts).where(eq(hosts.username, row.telegram_username)) : [];
   // Сколько человек нажали «Записаться»: гости, которых организатор ещё не подтвердил.
@@ -1008,6 +1017,7 @@ export async function createEvent(db: Db, actor: User, input: EventCreateInput &
       display_price: types.length === 1 ? types[0]!.price_text ?? null : null,
     });
     await tx.insert(ticketTypes).values(types.map((t, position) => ({ ...t, name: t.name ?? DEFAULT_TICKET_NAME, event_id: id, position })));
+    await rejectCollectedCopies(tx, id);
     return getEvent(tx, actor, id);
   });
   // Одобренное сразу (организатору доверяют) выходит в афишу, не дожидаясь шага очереди.
@@ -1052,8 +1062,23 @@ export async function updateEvent(db: Db, actor: User, id: string, input: EventU
         rev: sql`${events.rev} + 1`,
       })
       .where(eq(events.id, id));
+    await rejectCollectedCopies(tx, id);
     return getEvent(tx, actor, id);
   });
+}
+
+/**
+ * Событие, которое организатор завёл сам, в приоритете над копией из анонса: собранные события с тем же контактом
+ * и временем команда бы отклонила — отклоняем сразу. Обратный порядок (анонс пришёл после) закрывает сборщик в upsert.
+ */
+async function rejectCollectedCopies(tx: Db | Tx, id: string) {
+  await tx.execute(sql`
+    update events copy set showcase_status = 'rejected', updated_at = now()
+    from events own
+    where own.id = ${id} and own.user_id is not null and own.status = 'published' and own.visibility = 'public'
+      and own.telegram_username is not null and copy.user_id is null and copy.external_id is not null
+      and copy.start_at = own.start_at and lower(copy.telegram_username) = lower(own.telegram_username)
+      and copy.showcase_status is distinct from 'rejected'`);
 }
 
 export const rsvpEvent = (db: Db, actor: User, id: string, input: RsvpInput): Promise<EventView> => setGuest(db, actor, actor, id, input);

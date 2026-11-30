@@ -34,6 +34,15 @@ export function createStore(url) {
     const c = externalEventColumns(event);
     return { ...c, tags: sql.json(c.tags), what_happens: sql.json(c.what_happens), geo_address_json: c.geo_address_json && sql.json(c.geo_address_json) };
   };
+  /**
+   * Событие, которое организатор завёл сам, на то же время с тем же контактом, что у события `alias` (собранного).
+   * То же правило в API — rejectCollectedCopies.
+   */
+  const ownEvent = (alias) => {
+    const c = sql.unsafe(alias);
+    return sql`select 1 from events own where own.user_id is not null and own.status = 'published' and own.visibility = 'public'
+      and own.start_at = ${c}.start_at and lower(own.telegram_username) = lower(${c}.telegram_username)`;
+  };
   return {
     /**
      * Источники из CHANNELS (LEAD_CHATS — с `kind` leads): добавляем те, которых ещё нет, в первый город.
@@ -279,9 +288,11 @@ export function createStore(url) {
      * Их новые события сборщик пишет сразу одобренными. Одно отклонение — и источник снова идёт через модерацию.
      */
     trustedChannels: async (min) => (await sql`
-      select channel from events where external_id is not null and created_at > now() - interval '90 days'
+      select channel from events e where external_id is not null and created_at > now() - interval '90 days'
       group by channel
-      having count(*) filter (where showcase_status in ('approved', 'published')) >= ${min} and count(*) filter (where showcase_status = 'rejected') = 0`)
+      having count(*) filter (where showcase_status in ('approved', 'published')) >= ${min}
+        -- копия события, которое организатор завёл сам, отклонена не за качество анонса — доверия она не снимает
+        and count(*) filter (where showcase_status = 'rejected' and not exists (${ownEvent('e')})) = 0`)
       .map((r) => r.channel),
     /**
      * Новое событие или дополнение уже известного. Публикация и решение модерации остаются от первого анонса.
@@ -307,6 +318,12 @@ export function createStore(url) {
           beginner_friendly = excluded.beginner_friendly, takeaway = excluded.takeaway, updated_at = now()
         where events.user_id is null ${loaded_at ? sql`and events.updated_at = ${loaded_at}::text::timestamptz` : sql``}
         returning updated_at::text as loaded_at`;
+      // Организатор уже завёл это событие сам — копия из анонса отклонена: в приоритете его событие. updated_at не
+      // трогаем, чтобы версия строки для склейки в этом проходе осталась верной. Обратный порядок — rejectCollectedCopies в API.
+      if (row) await sql`
+        update events c set showcase_status = 'rejected'
+        where c.external_id = ${external_id} and c.user_id is null and c.showcase_status is distinct from 'rejected'
+          and exists (${ownEvent('c')})`;
       return row?.loaded_at ?? null;
     },
     /**
