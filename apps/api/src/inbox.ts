@@ -2,11 +2,11 @@
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type {
-  AccountCreateInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminOverview, AgentKey, Conversation, ConversationUpdateInput, DraftSendInput, InboxConversation, InboxFeed, InboxSendInput,
-  LeadInput, Message, MessageMedia, MessageMeta,
+  AccountCreateInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminOverview, AgentKey, Conversation, ConversationUpdateInput, DraftSendInput, InboxConversation, InboxFeed,
+  LeadInput, MediaUploadInput, Message, MessageMedia, MessageMeta, OutgoingMedia,
   TgAccount, User,
 } from '@yaswami/core';
-import { AGENTS, collectedPath, collectedWhen, isoInZone, LEAD_REPLY_HOURS, messageWithMedia } from '@yaswami/core';
+import { AGENTS, collectedPath, collectedWhen, InboxSendInput, isoInZone, LEAD_REPLY_HOURS, messageWithMedia } from '@yaswami/core';
 // Цикл с auth.ts (dropHostPitch) безопасен: обе стороны берут только функции и зовут их после загрузки.
 import { setBotBlocked, telegramIdOf, userIdByTelegram, usersByTelegram } from './auth.ts';
 import type { Ctx } from './audit.ts';
@@ -15,7 +15,7 @@ import type { Db } from './db/client.ts';
 import { cities, conversations, events, guests, hosts, messages, sources, tgAccounts, users } from './db/schema.ts';
 import { windowCounter } from './limits.ts';
 import { live, USER_TYPING_MS, writing } from './live.ts';
-import { transcribeMedia } from './media.ts';
+import { bucketFile, fromOurBucket, transcribeMedia, uploadOutgoingMedia } from './media.ts';
 import { AppError, collectedSlug, sameChannel } from './services.ts';
 import { settings } from './settings.ts';
 import { host, hunter } from './support.ts';
@@ -327,7 +327,7 @@ export async function setAttention(db: Db, id: string, attention: string | null)
 }
 
 /** Запись исходящего: её вызывает `bot.send` на каждое сообщение бота человеку — ответ, уведомление, наше из админки. */
-export const logSent = (db: Db) => async (method: string, body: { chat_id: number; text?: unknown; caption?: unknown }, result: BotResult, author: string) => {
+export const logSent = (db: Db) => async (method: string, body: { chat_id: number; text?: unknown; caption?: unknown }, result: BotResult, author: string, meta?: MessageMeta) => {
   // Виджет не прошёл — следом то же уходит обычным сообщением (notifications.ts); неудачную попытку не пишем.
   // Оповещение нам самим (alertTeam) — не переписка с человеком.
   if (author === 'alert') return;
@@ -337,8 +337,8 @@ export const logSent = (db: Db) => async (method: string, body: { chat_id: numbe
   if (method === 'sendWidget' && !result.ok) return;
   const userId = await userIdByTelegram(db, body.chat_id); // chat_id — Telegram id собеседника, не users.id
   const [user] = userId === null ? [] : await db.select().from(users).where(eq(users.id, userId));
-  const text = typeof body.text === 'string' ? body.text : typeof body.caption === 'string' ? body.caption : NO_TEXT;
-  await record(db, { id: body.chat_id, name: user?.first_name, username: user?.username }, { direction: 'out', author, text, status: result.ok ? 'sent' : 'failed' });
+  const text = typeof body.text === 'string' ? body.text : typeof body.caption === 'string' ? body.caption : meta?.media?.length ? '' : NO_TEXT;
+  await record(db, { id: body.chat_id, name: user?.first_name, username: user?.username }, { direction: 'out', author, text, status: result.ok ? 'sent' : 'failed', ...(meta ? { meta } : {}) });
 };
 
 /**
@@ -574,28 +574,48 @@ export async function conversationById(db: Db, id: string): Promise<Conversation
 /**
  * Мы пишем человеку сами: сообщение уходит через бота, а диалог переходит к нам — бот в нём замолкает.
  * Автор — `admin:<id пользователя>` из админки или `agent`, когда пишет агент через MCP. Не отменяется: ушло в Telegram.
+ * С файлом (`media`, его вернула загрузка) голосовое уходит голосовым, видео — видео, текст становится подписью.
+ * Наше голосовое тоже расшифровываем: роли читают переписку текстом и должны знать, что мы сказали.
  */
-export async function inboxSend(db: Db, ctx: Ctx, id: string, input: InboxSendInput): Promise<void> {
-  const { text } = input;
-  const author = ctx.via === 'admin' ? `admin:${ctx.actor.id}` : 'agent';
-  const conversation = await audited(db, ctx, { action: 'admin_messages_send', entity: 'conversation', id, input, undoable: false }, async (db) => {
+export const inboxSend = (db: Db, ctx: Ctx, id: string, input: InboxSendInput) =>
+  audited(db, ctx, { action: 'admin_messages_send', entity: 'conversation', id, input, undoable: false }, async (db) => {
+    // MCP проверяет вход по полям схемы, без её общих правил: повторяем их здесь.
+    const { text, media: [file] = [] } = InboxSendInput.parse(input);
+    const author = ctx.via === 'admin' ? `admin:${ctx.actor.id}` : 'agent';
     const conversation = await conversationById(db, id);
+    // Адрес только из нашего бакета: иначе сборщик или Telegram пошли бы за файлом куда скажут.
+    if (file && !fromOurBucket(file.url)) throw new AppError('bad_media_url', 400);
+    const media = file ? await transcribeMedia([file]) : undefined;
     if (conversation.channel === 'account') {
       // С аккаунта отправляет сборщик: кладём сообщение в очередь, он заберёт его в течение нескольких секунд.
       const account_id = await sendingAccount(db, conversation, input.account_id);
-      await db.insert(messages).values({ conversation_id: id, direction: 'out', author, text, status: 'queued', meta: { account_id } });
+      await db.insert(messages).values({ conversation_id: id, direction: 'out', author, text, status: 'queued', meta: { account_id, ...(media ? { media } : {}) } });
       await db.update(conversations).set({ mode: 'human', attention: null, last_message_at: dbNow }).where(eq(conversations.id, id));
-      return conversation;
+      return;
     }
+    const chat_id = conversation.peer_id;
+    const caption = text ? { caption: text } : {};
+    const duration = file?.duration ? { duration: Math.round(file.duration) } : {};
+    // Файл боту — загрузкой, а не ссылкой: по ссылке Telegram берёт только до 20 МБ (bucketFile).
+    const blob = file && (await bucketFile(file.url, file.mime_type ?? (file.type === 'voice' ? 'audio/ogg' : 'video/mp4')));
+    const result = !file || !blob
+      ? await bot.send('sendMessage', { chat_id, text }, author)
+      : file.type === 'voice'
+        ? await bot.send('sendVoice', { chat_id, voice: blob, ...caption, ...duration }, author, { media })
+        // supports_streaming — видео начинает играть, не дожидаясь загрузки целиком, как снятое в самом Telegram.
+        : await bot.send('sendVideo', { chat_id, video: blob, ...caption, ...duration, ...(file.width && file.height ? { width: file.width, height: file.height } : {}), supports_streaming: true }, author, { media });
     await db.update(conversations).set({ mode: 'human', attention: null }).where(eq(conversations.id, id));
-    return conversation;
+    // Сообщение уже в ленте с пометкой «не доставлено» (его пишет bot.log мимо этой транзакции); ошибка — чтобы
+    // админка сказала об этом сразу.
+    if (!result.ok) throw new AppError('not_delivered', 409);
   });
-  if (conversation.channel === 'account') return;
-  // В Telegram — после фиксации (правило afterCommit в docs/agents/api.md), но дожидаясь ответа: админка должна сразу
-  // узнать, что сообщение не дошло. Оно уже в ленте с пометкой «не доставлено» (его пишет bot.log).
-  const result = await bot.send('sendMessage', { chat_id: conversation.peer_id, text }, author);
-  if (!result.ok) throw new AppError('not_delivered', 409);
-}
+
+/**
+ * Файл, который мы сейчас отправим в диалог: кладём в бакет и возвращаем вложение для `inboxSend` (media.ts).
+ * Только REST: файл приходит из браузера телом запроса, через модель он не идёт (docs/agents/api.md).
+ */
+export const inboxMediaUpload = async (db: Db, id: string, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> =>
+  uploadOutgoingMedia(await conversationById(db, id), input, data, mime);
 
 /** Режим, «готово» и скрытие диалога. Скрытый больше не ждёт нас: отвечать ему мы не собираемся. */
 export const inboxUpdate = (db: Db, ctx: Ctx, id: string, input: ConversationUpdateInput): Promise<Conversation> =>

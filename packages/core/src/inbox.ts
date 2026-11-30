@@ -66,6 +66,9 @@ export interface MessageMedia {
   /** Длительность в секундах у голосового, аудио и видео. */
   duration: number | null;
   file_name: string | null;
+  /** Размер кадра видео в пикселях — его передаём в Telegram вместе с нашим видео; у входящих нет. */
+  width?: number | null;
+  height?: number | null;
   /** null — расшифровки нет: речи нет, ИИ не настроен или не справился. */
   transcript: string | null;
 }
@@ -79,8 +82,33 @@ export const MessageMediaInput = z.object({
   mime_type: z.string().max(200).nullable(),
   duration: z.number().nonnegative().nullable(),
   file_name: z.string().max(500).nullable(),
+  width: z.number().int().positive().nullish(),
+  height: z.number().int().positive().nullish(),
 });
 export type MessageMediaInput = z.infer<typeof MessageMediaInput>;
+
+/** Что команда может отправить человеку файлом: голосовое (уходит как голосовое) и видео (как видео, не файлом). */
+export const OUTGOING_MEDIA_TYPES = ['voice', 'video'] as const;
+/**
+ * Самый большой файл, который команда отправит человеку: столько бот может загрузить в Telegram (Bot API — до 50 МБ),
+ * с аккаунта — тоже, чтобы лимит был один. 50 МБ — ролик на пару минут.
+ */
+export const MEDIA_MAX_BYTES = 50_000_000;
+
+/**
+ * Загрузка файла для отправки (`POST /admin/conversations/:id/media`): сам файл — телом запроса, его тип — в
+ * content-type, остальное — в строке запроса. Длительность и размер кадра знает браузер: он записал голосовое
+ * или прочитал видео. В Luma аналог — `images/create-upload-url`, но там загрузка в два шага; у нас файл идёт через API,
+ * потому что голосовое из браузера надо перекодировать в ogg/opus.
+ */
+export const MediaUploadInput = z.object({
+  type: z.enum(OUTGOING_MEDIA_TYPES),
+  duration: z.coerce.number().nonnegative().max(24 * 3600).optional(),
+  width: z.coerce.number().int().positive().max(10_000).optional(),
+  height: z.coerce.number().int().positive().max(10_000).optional(),
+  file_name: z.string().max(500).optional(),
+});
+export type MediaUploadInput = z.infer<typeof MediaUploadInput>;
 
 /**
  * Ключ вложения в бакете: папка на канал и папка на собеседника, имя файла случайное. Бакет читается открыто,
@@ -298,11 +326,27 @@ const account_id = z.uuid().optional();
 export const DraftSendInput = z.object({ text: z.string().trim().min(1).max(4000).optional(), account_id });
 export type DraftSendInput = z.infer<typeof DraftSendInput>;
 
-export const InboxSendInput = z.object({ text: z.string().trim().min(1).max(4000), account_id });
-export type InboxSendInput = z.infer<typeof InboxSendInput>;
+/** Наш файл для отправки — его возвращает загрузка и принимает `admin_messages_send`: голосовое или видео в нашем бакете. */
+export const OutgoingMedia = MessageMediaInput.extend({ type: z.enum(OUTGOING_MEDIA_TYPES), url: z.url({ protocol: /^https$/ }) });
+export type OutgoingMedia = z.infer<typeof OutgoingMedia>;
+
+/** Подпись к файлу Telegram обрезает на 1024 знаках. */
+export const CAPTION_MAX = 1024;
+
+/**
+ * Сообщение человеку: текст, файл (`media` — то, что вернула загрузка, `POST /admin/conversations/:id/media`)
+ * или файл с подписью. Файл — один: голосовое или видео, адрес только из нашего бакета.
+ */
+export const InboxSendInput = z.object({
+  text: z.string().trim().max(4000).default(''),
+  media: z.array(OutgoingMedia).max(1).optional(),
+  account_id,
+}).refine((m) => m.text || m.media?.length, { message: 'text or media is required', path: ['text'] })
+  .refine((m) => !m.media?.length || m.text.length <= CAPTION_MAX, { message: `caption is longer than ${CAPTION_MAX}`, path: ['text'] });
+export type InboxSendInput = z.input<typeof InboxSendInput>;
 
 /** Новый текст черновика агента: сообщение остаётся черновиком и ждёт «Отправить». */
-export const DraftUpdateInput = InboxSendInput.pick({ text: true });
+export const DraftUpdateInput = z.object({ text: z.string().trim().min(1).max(4000) });
 export type DraftUpdateInput = z.infer<typeof DraftUpdateInput>;
 
 /** `is_hidden: true` — скрыть диалог и снять «ждёт вас», `false` — вернуть в список. */

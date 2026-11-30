@@ -8,9 +8,9 @@ import postgres from 'postgres';
 import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
-import { collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
-import type { CollectedEvent, CollectedMedia } from '@yaswami/core';
+import type { CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { createDb } from './db/client.ts';
@@ -172,7 +172,15 @@ test('событие создаётся с типом билета по умол
   const created = await newEvent(host);
   assert.equal(created.ticket_types.length, 1);
   assert.equal(created.host.first_name, 'Миша');
+  assert.equal(created.host.id, null); // профиля Host у Миши нет — открывать нечего
   assert.equal(created.event.start_at, '2026-11-20T15:00:00.000Z');
+
+  // Есть профиль Host, связанный с организатором, и он виден в каталоге — у события появляется ссылка на его страницу.
+  const [profile] = await db.insert(hosts).values({ telegram_id: 9501, username: 'misha_host', name: 'Миша', user_id: await uid(1) }).returning({ id: hosts.id });
+  await db.insert(practicesTable).values({ host_id: profile!.id, title: 'Йога', topic: 'йога', description: '', price: null, status: 'published', position: 0 });
+  const linked = await (await call(host, 'GET', `/events/${created.event.id}`)).json();
+  assert.equal(linked.host.id, profile!.id);
+  await db.delete(hosts).where(eq(hosts.id, profile!.id));
 
   const res = await call(tma(2, 'Дато'), 'POST', `/events/${created.event.id}/rsvp`, { approval_status: 'approved' });
   assert.equal(res.status, 200);
@@ -1631,6 +1639,67 @@ test('вложения: голосовое боту и на аккаунт ле�
     transcriber.transcribe = realTranscribe;
     support.ask = ask;
     settings.supportUrl = '';
+    setBucket(null);
+  }
+});
+
+test('ответ файлом: голосовое уходит голосовым, видео — видео, файл только из нашего бакета', async () => {
+  await db.execute(sql`truncate conversations, tg_accounts cascade`);
+  settings.adminIds = [70];
+  const admin = tma(70, 'Админ');
+  const puts: { key: string; type: string; size: number }[] = [];
+  const realCall = bot.call;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => (String(input).startsWith('https://media.test/') ? new Response(Buffer.from('OggS')) : realFetch(input));
+  bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: { message_id: 1 } });
+  const upload = (id: string, query: string, body: Buffer, type: string) =>
+    app.request(`/admin/conversations/${id}/media?${query}`, { method: 'POST', headers: { authorization: admin, 'content-type': type }, body: new Uint8Array(body) });
+  try {
+    await handleUpdate(db, botMessage(73, 'Можно голосом?'));
+    const { id } = ((await (await call(admin, 'GET', '/admin/inbox')).json()) as InboxFeed).conversations[0]!;
+    // Без бакета файлы класть некуда.
+    assert.deepEqual([(await upload(id, 'type=voice', Buffer.from('OggS'), 'audio/ogg')).status], [503]);
+    setBucket({ put: async (key, data, type) => (puts.push({ key, type, size: data.length }), `https://media.test/${key}`) });
+
+    // Голосовое в ogg уходит как есть; ответ загрузки — вложение для отправки.
+    const res = await upload(id, 'type=voice&duration=3.6', Buffer.from('OggS-voice'), 'audio/ogg');
+    assert.equal(res.status, 200);
+    const voice = (await res.json()) as OutgoingMedia;
+    assert.match(puts[0]!.key, /^inbox\/bot\/73\/[0-9a-f-]{36}\.ogg$/);
+    assert.deepEqual(voice, { type: 'voice', url: `https://media.test/${puts[0]!.key}`, mime_type: 'audio/ogg', duration: 4, file_name: null, width: null, height: null });
+    assert.equal((await upload(id, 'type=voice', Buffer.from('<html>'), 'text/html')).status, 400, 'не звук — отказ');
+    assert.equal((await upload(id, 'type=video', Buffer.alloc(MEDIA_MAX_BYTES + 1), 'video/mp4')).status, 413, 'больше 50 МБ — отказ');
+    // 20 МБ с лишним боту можно: Telegram забирает по ссылке только до 20 МБ, поэтому бот загружает файл сам.
+    assert.equal((await upload(id, 'type=video', Buffer.alloc(21_000_000), 'video/mp4')).status, 200);
+
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { media: [voice] })).status, 204);
+    assert.deepEqual(sent.map(([m, b]) => [m, { ...b, voice: (b.voice as Blob).type }]), [['sendVoice', { chat_id: 73, voice: 'audio/ogg', duration: 4 }]]);
+    const video = (await (await upload(id, 'type=video&duration=12&width=720&height=1280&file_name=clip.mp4', Buffer.from('mp4'), 'video/mp4')).json()) as OutgoingMedia;
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { text: 'Вот как было', media: [video] })).status, 204);
+    assert.deepEqual(sent.map(([m, b]) => [m, { ...b, video: (b.video as Blob).type }]), [['sendVideo', { chat_id: 73, video: 'video/mp4', caption: 'Вот как было', duration: 12, width: 720, height: 1280, supports_streaming: true }]]);
+    const thread = (await (await call(admin, 'GET', `/admin/conversations/${id}/messages`)).json()) as Message[];
+    assert.deepEqual(thread.slice(-2).map((m) => [m.text, m.meta?.media?.[0]?.type, m.meta?.media?.[0]?.url]), [['', 'voice', voice.url], ['Вот как было', 'video', video.url]]);
+
+    // Чужой адрес, пустое сообщение и длинная подпись — отказ, в Telegram ничего не ушло.
+    sent.length = 0;
+    assert.deepEqual((await (await call(admin, 'POST', `/admin/conversations/${id}/messages`, { media: [{ ...voice, url: 'https://evil.example/x.ogg' }] })).json()), { error: 'bad_media_url' });
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, {})).status, 400);
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { text: 'а'.repeat(1025), media: [voice] })).status, 400);
+    assert.deepEqual(sent, []);
+
+    // С аккаунта файл встаёт в очередь сборщику вместе с сообщением.
+    const [account] = await db.insert(tgAccounts).values({ label: 'Аня', phone: '+84900000010', status: 'active' }).returning();
+    const [conv] = await db.insert(conversations).values({ channel: 'account', account_id: account!.id, peer_id: 557, peer_name: 'Тим' }).returning();
+    const own = (await (await upload(conv!.id, 'type=voice&duration=2', Buffer.from('OggS'), 'audio/ogg')).json()) as OutgoingMedia;
+    assert.match(own.url, /\/inbox\/account\/557\//);
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${conv!.id}/messages`, { text: 'Слушайте', media: [own] })).status, 204);
+    const [queued] = await db.select().from(messages).where(eq(messages.conversation_id, conv!.id));
+    assert.deepEqual([queued!.status, queued!.text, queued!.meta?.account_id, queued!.meta?.media?.[0]?.url], ['queued', 'Слушайте', account!.id, own.url]);
+  } finally {
+    bot.call = realCall;
+    globalThis.fetch = realFetch;
     setBucket(null);
   }
 });
@@ -3495,7 +3564,7 @@ test('парность: у каждого инструмента MCP есть м
     'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /internal/host-search-done', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
-    'POST /admin/accounts/:id/login',
+    'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media',
   ];
 
   settings.adminIds = [70];
@@ -3643,7 +3712,7 @@ test('журнал: каждое изменяющее действие кома�
   const tools = ((await listed.json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }).result.tools;
   assert.deepEqual(Object.keys(CASES).sort(), tools.filter((t) => t.name.startsWith('admin_') && !t.annotations.readOnlyHint).map((t) => t.name).sort());
   const restWrites = [...new Set(app.routes.filter((r) => r.path.startsWith('/admin') && r.method !== 'GET' && r.method !== 'ALL').map((r) => `${r.method} ${r.path}`))];
-  assert.deepEqual(restWrites.sort(), [...Object.keys(CASES).map((t) => ADMIN_PAIRS[t]!), 'POST /admin/accounts/:id/login'].sort());
+  assert.deepEqual(restWrites.sort(), [...Object.keys(CASES).map((t) => ADMIN_PAIRS[t]!), 'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media'].sort());
 
   for (const [name, make] of Object.entries(CASES)) {
     const viaMcp = await make(await world());

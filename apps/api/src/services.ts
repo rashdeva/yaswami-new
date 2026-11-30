@@ -21,7 +21,7 @@ import { recordHostLead } from './inbox.ts';
 import { guestRegistered } from './rsvp-notices.ts';
 import { settings } from './settings.ts';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 429;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 503;
 export class AppError extends Error {
   code: string;
   status: ErrorStatus;
@@ -81,6 +81,9 @@ export async function getEvent(db: Db | Tx, actor: User, id: string): Promise<Ev
     .from(users)
     .leftJoin(photos, eq(photos.user_id, users.id))
     .where(eq(users.id, event.user_id));
+  // Страница организатора есть, только если его профиль Host уже связан с этим человеком и виден в каталоге.
+  const [hostProfile] = await db.select().from(hosts).where(eq(hosts.user_id, event.user_id));
+  const hostPage = hostProfile && toHostListItem(hostProfile, (await practicesByHost(db, hostProfile.id)).get(hostProfile.id) ?? [], (await upcomingTopicsByHost(db, hostProfile.username)).get(hostProfile.username) ?? []);
   const is_host = event.user_id === actor.id;
   const me = rows.find((r) => r.guest.user_id === actor.id)?.guest ?? null;
   const approved = rows.filter((r) => r.guest.approval_status === 'approved');
@@ -90,7 +93,7 @@ export async function getEvent(db: Db | Tx, actor: User, id: string): Promise<Ev
     cover_url: cover ? storedPhotoUrl(cover.id, cover.url) : null,
     cover_pending: !cover && coversDrawing.has(id),
     ticket_types: types.filter((t) => is_host || !t.is_hidden || t.id === me?.event_ticket_type_id),
-    host: { first_name: hostRow!.first_name, user_photo_url: hostRow!.photo_id && photoUrl(hostRow!.photo_id) },
+    host: { id: hostPage ? hostProfile!.id : null, first_name: hostRow!.first_name, user_photo_url: hostRow!.photo_id && photoUrl(hostRow!.photo_id) },
     guests: rows
       .filter((r) => is_host || r.guest.approval_status !== 'declined')
       .map(({ guest: g, user_first_name, photo_id }) => ({
@@ -584,7 +587,7 @@ function toHostListItem(h: HostRecord, all: Practice[], eventTopics: (string | u
 }
 
 /** Темы предстоящих опубликованных событий по username контакта. */
-async function upcomingTopicsByHost(db: Db, username?: string): Promise<Map<string, (string | undefined)[]>> {
+async function upcomingTopicsByHost(db: Db | Tx, username?: string): Promise<Map<string, (string | undefined)[]>> {
   const rows = await db.select({ username: events.telegram_username, topic: events.topic }).from(events)
     .where(and(notStarted, published, username ? eq(events.telegram_username, username) : isNotNull(events.telegram_username)));
   const byHost = new Map<string, (string | undefined)[]>();

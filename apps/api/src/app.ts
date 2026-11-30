@@ -7,9 +7,10 @@ import { validator } from 'hono/validator';
 import * as z from 'zod';
 import type { AppConfig, User } from '@yaswami/core';
 import {
+  MEDIA_MAX_BYTES,
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
-  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
+  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
@@ -19,7 +20,7 @@ import { handleUpdate } from './bot.ts';
 import type { Db } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
 import {
-  adminOverview, createAccount, isAdmin, deleteAccount, inboxFeed, inboxSend, inboxThread, inboxUpdate, listAccounts, logSent, recordAccountMessage, recordAccountTyping, recordLead, rejectDraft,
+  adminOverview, createAccount, isAdmin, deleteAccount, inboxFeed, inboxMediaUpload, inboxSend, inboxThread, inboxUpdate, listAccounts, logSent, recordAccountMessage, recordAccountTyping, recordLead, rejectDraft,
   requireAdmin, sendDraft, submitAccountLogin, updateAccount, updateDraft,
 } from './inbox.ts';
 import type { LiveEvent } from './live.ts';
@@ -54,6 +55,11 @@ interface Options {
 
 // Самое большое тело — обложка от иллюстратора картинкой прямо в запросе (data URL, до 4 МБ в base64 ≈ 5,4 МБ).
 const BODY_MAX = 8 * 1024 * 1024;
+// Видео в переписку (MEDIA_MAX_BYTES) идёт телом запроса как есть; запас — на округление.
+const MEDIA_BODY_MAX = MEDIA_MAX_BYTES + 1024 * 1024;
+const MEDIA_UPLOAD = /^(\/api)?\/admin\/conversations\/[^/]+\/media$/;
+const bodyMax = bodyLimit({ maxSize: BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });
+const mediaBodyMax = bodyLimit({ maxSize: MEDIA_BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });
 
 // Сколько запросов в минуту делает один вошедший человек или токен: защита от перебора и от раздувания базы.
 const hits = windowCounter<number>(60_000);
@@ -135,8 +141,14 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   const adminActivity: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await admin.listActivity(db, AdminActivityListInput.parse(c.req.query()))));
 
+  // Файл для отправки в переписку — телом запроса, как есть: голосовое из браузера или видео (MediaUploadInput в core).
+  // Отдельно по той же причине: цепочка основного приложения упирается в глубину типов TypeScript.
+  const adminInboxMedia: Hono<Env> = new Hono<Env>()
+    .post('/:id/media', async (c) =>
+      c.json(await inboxMediaUpload(db, c.req.param('id'), MediaUploadInput.parse(c.req.query()), Buffer.from(await c.req.arrayBuffer()), c.req.header('content-type') ?? '')));
+
   const open = new Hono<Env>()
-    .use(bodyLimit({ maxSize: BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) }))
+    .use((c, next) => (MEDIA_UPLOAD.test(c.req.path) ? mediaBodyMax : bodyMax)(c, next))
     .onError((e, c) => {
       if (e instanceof s.AppError) return c.json({ error: e.code }, e.status);
       if (e instanceof z.ZodError) return c.json({ error: 'invalid_input', issues: e.issues }, 400);
@@ -444,6 +456,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   app.route('/admin/source-searches', adminSourceSearches);
   app.route('/admin/shelves', adminShelves);
   app.route('/admin/activity', adminActivity);
+  app.route('/admin/conversations', adminInboxMedia);
   return app;
 }
 

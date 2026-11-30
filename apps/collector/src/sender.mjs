@@ -4,6 +4,7 @@
 // и отправляет то, что API положил в очередь. Что отвечать и кому — решает не он.
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import telegram from 'telegram';
+import { CustomFile } from 'telegram/client/uploads.js';
 import { NewMessage, Raw } from 'telegram/events/index.js';
 import { COLD_PAUSE_DAYS, inboxMediaKey, mediaExt } from '@yaswami/core';
 import { chatAddress } from './address.mjs';
@@ -90,6 +91,36 @@ export function attachmentOf(msg) {
  * `store` — запросы к базе (store.mjs), `report` — сообщить API о личном сообщении или ответе нам в чате, `reportTyping` — что собеседник
  * набирает сообщение, `connectClient` — клиент MTProto (тесты подставляют свой). `tick()` делает один проход: шаги входа, подключение аккаунтов, отправка очереди.
  */
+/** Больше этого файл из админки не бывает (MEDIA_MAX_BYTES в core): что крупнее — не наш, не качаем. */
+const OUTGOING_MAX_BYTES = 52_000_000;
+
+/**
+ * Наше голосовое или видео (`meta.media`, его загрузила админка в бакет) — параметры `sendFile`: голосовое уходит
+ * голосовым, видео — видео с потоковым воспроизведением, а не файлом. null — у сообщения нет файла.
+ * Качаем только из своего бакета: адрес лежит в базе, и чужой сделал бы сборщик прокси куда угодно.
+ */
+export async function outgoingFile(media, { fetchFile = fetch, base = process.env.MEDIA_PUBLIC_URL } = {}) {
+  const m = media?.[0];
+  if (!m) return null;
+  const root = base?.replace(/\/$/, '');
+  if (!root || !m.url?.startsWith(`${root}/`)) throw new Error('файл не из нашего бакета');
+  const res = await fetchFile(m.url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`файл из бакета: ${res.status}`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > OUTGOING_MAX_BYTES) throw new Error('файл больше лимита');
+  const duration = Math.round(m.duration ?? 0);
+  const voice = m.type === 'voice';
+  // Имя файла задаёт тип содержимого для Telegram (gramjs берёт его из расширения).
+  const file = new CustomFile(voice ? 'voice.ogg' : (m.file_name || 'video.mp4'), data.length, '', data);
+  return voice
+    ? { file, voiceNote: true, attributes: [new telegram.Api.DocumentAttributeAudio({ voice: true, duration })] }
+    : {
+      file, supportsStreaming: true,
+      // Без размера кадра gramjs ставит 1×1, и Telegram рисует видео точкой до начала воспроизведения.
+      attributes: [new telegram.Api.DocumentAttributeVideo({ duration, w: m.width ?? 0, h: m.height ?? 0, supportsStreaming: true })],
+    };
+}
+
 export function createSender({ store, apiId, apiHash, key, report, reportTyping = async () => {}, bucket = null, connectClient = connect, log = console.log }) {
   const clients = new Map(); // id аккаунта → подключённый клиент
   const logins = new Map(); // id аккаунта → { client, phoneCodeHash }: вход между шагами живёт только в памяти
@@ -255,11 +286,16 @@ export function createSender({ store, apiId, apiHash, key, report, reportTyping 
     try {
       // Ответ на вопрос в чате уходит реплаем в этот чат (аккаунт должен в нём состоять), остальное — в личку.
       const reply = row.meta?.reply_to;
+      const file = await outgoingFile(row.meta?.media);
+      // С файлом текст — подпись к нему.
+      const deliver = (peer, replyTo) => (file
+        ? client.sendFile(peer, { ...file, caption: row.text, ...(replyTo ? { replyTo } : {}) })
+        : client.sendMessage(peer, { message: row.text, ...(replyTo ? { replyTo } : {}) }));
       const sent = reply
-        ? await client.sendMessage(/^-?\d+$/.test(reply.chat) ? Number(reply.chat) : reply.chat, { message: row.text, replyTo: reply.message_id })
+        ? await deliver(/^-?\d+$/.test(reply.chat) ? Number(reply.chat) : reply.chat, reply.message_id)
         // По id — без запроса к Telegram; по username — запасной путь: поиск по нему флудоопасен.
-        : await client.sendMessage(Number(row.peer_id), { message: row.text })
-          .catch((e) => (row.peer_username ? client.sendMessage(row.peer_username, { message: row.text }) : Promise.reject(e)));
+        : await deliver(Number(row.peer_id))
+          .catch((e) => (row.peer_username ? deliver(row.peer_username) : Promise.reject(e)));
       rememberSent(row.account_id, sent.id);
       await store.messageStatus(row.id, 'sent');
     } catch (e) {

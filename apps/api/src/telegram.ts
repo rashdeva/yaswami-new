@@ -1,5 +1,6 @@
 // Bot API: вызов метода и разбор входящего сообщения. Библиотек нет: виджеты (Bot API 10.4) они ещё не знают.
 import type { TelegramUser } from './auth.ts';
+import type { MessageMeta } from '@yaswami/core';
 import type { BotFile } from './media.ts';
 
 export interface BotResult {
@@ -30,13 +31,24 @@ export const bot = {
   /** Имя бота и короткое имя мини-приложения: из них собирается ссылка на событие. */
   username: null as string | null,
   appName: 'app',
-  /** Вызов метода Bot API. Не бросает: недоступный Telegram — это `ok: false`. */
+  /**
+   * Вызов метода Bot API. Не бросает: недоступный Telegram — это `ok: false`. Файл в теле (Blob — наше голосовое или
+   * видео) уходит формой multipart: так бот загружает до 50 МБ; загрузка дольше, поэтому и ждём дольше.
+   */
   async call(method: string, body: object): Promise<BotResult> {
     if (!bot.token) return { ok: false, description: 'BOT_TOKEN is not set' };
     try {
-      const res = await fetch(`https://api.telegram.org/bot${bot.token}/${method}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
-      });
+      const entries = Object.entries(body).filter(([, v]) => v !== undefined);
+      const upload = entries.some(([, v]) => v instanceof Blob);
+      const form = new FormData();
+      for (const [k, v] of upload ? entries : []) {
+        // Имя файла с расширением: по нему Telegram понимает, что это ogg или mp4.
+        if (v instanceof Blob) form.append(k, v, `${k}.${v.type.split('/')[1] ?? 'bin'}`);
+        else form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      }
+      const res = await fetch(`https://api.telegram.org/bot${bot.token}/${method}`, upload
+        ? { method: 'POST', body: form, signal: AbortSignal.timeout(180_000) }
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
       return (await res.json()) as BotResult;
     } catch (e) {
       return { ok: false, description: String(e) };
@@ -45,7 +57,7 @@ export const bot = {
   /** Лимиты Telegram на исходящие: ~30 сообщений в секунду на бота и одно в секунду в один чат. Тесты обнуляют. */
   pace: { globalMs: 40, chatMs: 1000, retryAfterMaxS: 60 },
   /** Запись отправленного в переписку (inbox.ts). Ставит createApp: у самого бота базы нет. */
-  log: undefined as ((method: string, body: { chat_id: number; [field: string]: unknown }, result: BotResult, author: string) => Promise<void>) | undefined,
+  log: undefined as ((method: string, body: { chat_id: number; [field: string]: unknown }, result: BotResult, author: string, meta?: MessageMeta) => Promise<void>) | undefined,
   /**
    * Отправка сообщения в чат через очередь: выдерживает лимиты, а на 429 ждёт столько, сколько велел Telegram,
    * и повторяет один раз. Всё, что бот пишет людям, идёт отсюда, а не через `call`, и попадает в переписку;
@@ -54,8 +66,9 @@ export const bot = {
    * Очередь у каждого чата своя: флуд или 429 в одном чате не задерживают сообщения другим людям. Общий лимит бота
    * держит `globalSlot`.
    * ponytail: очереди в памяти — перезапуск теряет неотправленное; pgmq — когда уведомлений станет много.
+   * `meta` ложится в переписку вместе с сообщением: так в ней остаётся наше голосовое или видео (`media`).
    */
-  send(method: string, body: { chat_id: number; [field: string]: unknown }, author = 'bot'): Promise<BotResult> {
+  send(method: string, body: { chat_id: number; [field: string]: unknown }, author = 'bot', meta?: MessageMeta): Promise<BotResult> {
     const chat = tails.get(body.chat_id) ?? { tail: Promise.resolve(), queued: 0, lastSent: 0 };
     if (queued >= QUEUE_MAX || chat.queued >= CHAT_QUEUE_MAX) return Promise.resolve({ ok: false, description: 'send queue is full' });
     queued++;
@@ -84,7 +97,7 @@ export const bot = {
     // Сбой записи не должен ронять отправку.
     const run = delivered
       .then(async (result) => {
-        await bot.log?.(method, body, result, author).catch(console.error);
+        await bot.log?.(method, body, result, author, meta).catch(console.error);
         return result;
       })
       .finally(done);
