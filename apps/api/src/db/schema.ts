@@ -403,14 +403,18 @@ export const hostSearches = pgTable(
   'host_searches',
   {
     id: uuid().primaryKey().defaultRandom(),
-    host_id: uuid().notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+    // Чей поиск. Разовый поиск людей может запустить любой с возможностью people_search; постоянный Запрос — только
+    // организатор, у него и host_id.
+    user_id: userId('user_id').notNull().references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    host_id: uuid().references(() => hosts.id, { onDelete: 'cascade' }),
+    city_id: text().references(() => cities.id), // разовый поиск: в чатах какого города искать, запомнен при запуске
     query: text().notNull(),
     status: text().$type<HostSearchStatus>().notNull().default('active'),
     keywords: text().array(), // null — сборщик ещё не вывел; сбрасывается при смене query
     notified_at: at('notified_at'), // разовый поиск: когда организатору написали о результате (finishHostSearch)
     created_at: at('created_at').notNull().defaultNow(),
   },
-  (t) => [index('host_searches_host_idx').on(t.host_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused', 'queued', 'done')`)],
+  (t) => [index('host_searches_host_idx').on(t.host_id), index('host_searches_user_idx').on(t.user_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused', 'queued', 'done')`)],
 );
 
 // Находка по Запросу: сообщение из чата, подошедшее по мнению ИИ. Пишет сборщик (store.mjs, saveSearchMatch).

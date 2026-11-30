@@ -322,7 +322,7 @@ function ProfilePage() {
     <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? null} city={city} toast={toast}
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
-      onPeople={me?.host_id && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
+      onPeople={me && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
@@ -342,13 +342,13 @@ function SettingsPage() {
 }
 const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settings', component: SettingsPage });
 
-/** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
+/** Поиск людей — любому вошедшему с возможностью people_search; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
   const { me, city } = useSession();
   const { toast } = useShell();
   const allowed = useFeature('people_search');
   const { searches, matches, runsLeft, failed, run } = useHostSearches();
-  if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
+  if (!me || !allowed) return <Navigate to="/my" replace />;
   if (failed) return <Failed error={failed} />;
   if (!searches || !matches) return <Spinner />;
   return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} city={city} onRun={run} onContact={contactMatch} toast={toast} />;
