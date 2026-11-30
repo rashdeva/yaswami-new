@@ -2,9 +2,10 @@
 import { useCallback, useState } from 'react';
 import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, useNavigate } from '@tanstack/react-router';
 import type { SearchEntry, Wire } from '@yaswami/core';
-import { startHostId } from '@yaswami/core';
+import { newsIdFromStart, startHostId } from '@yaswami/core';
 import { App, Claims, useClaim, useClaimMany, useLogout, useShell } from './App.tsx';
 import { startLogin } from './api.ts';
+import { openNews } from './hooks/useNewsOpen.ts';
 import { useMyEvents } from './hooks/useMyEvents.ts';
 import { useContacts } from './hooks/useContacts.ts';
 import { Audience } from './components/Audience.tsx';
@@ -48,9 +49,12 @@ const Failed = ({ error }: { error: Error }) => (
 // Сколько переходов было: первый — открытие приложения.
 let navigations = 0;
 const root = createRootRoute({
-  beforeLoad: () => {
+  beforeLoad: async () => {
     // Открыли по ссылке на событие (t.me/<бот>/<приложение>?startapp=<id>) — сразу оно.
     if (++navigations > 1 || !startParam) return;
+    // Кнопка Новости сервиса (n_<id>): отметить нажатие и открыть её экран; не вышло — витрина.
+    const newsId = newsIdFromStart(startParam);
+    if (newsId) throw redirect({ to: await openNews(newsId), replace: true });
     const hostId = startHostId(startParam);
     if (hostId) throw redirect({ to: '/hosts/$id', params: { id: hostId }, replace: true });
     throw startParam.startsWith('c_')

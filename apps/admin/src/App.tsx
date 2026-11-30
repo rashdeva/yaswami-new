@@ -2,7 +2,7 @@
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router';
 import {
   ActivityIcon, BotIcon, CalendarCheckIcon, ChevronsUpDownIcon, HistoryIcon, LayoutGridIcon, LayoutListIcon, LogOutIcon, MapPinIcon, MegaphoneIcon, MessagesSquareIcon, RadioTowerIcon, TagsIcon,
-  FootprintsIcon, SmartphoneIcon, UserIcon,
+  FootprintsIcon, SendIcon, SmartphoneIcon, UserIcon,
 } from 'lucide-react';
 import { loginUrl } from '@/api';
 import { Hint } from '@/components/Page';
@@ -43,6 +43,7 @@ const NAV = [
     { to: '/events', label: 'События Ясвами', icon: CalendarCheckIcon },
     { to: '/activity', label: 'Активность', icon: FootprintsIcon },
     { to: '/users', label: 'Пользователи', icon: UserIcon },
+    { to: '/news', label: 'Новости', icon: SendIcon },
   ] },
   { group: 'Команда', items: [
     { to: '/accounts', label: 'Аккаунты', icon: SmartphoneIcon },

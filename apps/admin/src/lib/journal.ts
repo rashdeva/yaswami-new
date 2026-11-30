@@ -32,6 +32,10 @@ export const ACTIONS: Record<string, string> = {
   admin_topics_update: 'Изменена тема',
   admin_cities_create: 'Добавлен город',
   admin_cities_update: 'Изменён город',
+  admin_news_create: 'Создана новость',
+  admin_news_update: 'Изменена новость',
+  admin_news_test: 'Новость отправлена себе',
+  admin_news_send: 'Новость отправлена получателям',
   admin_shelves_create: 'Добавлена полка витрины',
   admin_shelves_update: 'Изменена полка витрины',
   admin_shelves_delete: 'Удалена полка витрины',
@@ -64,11 +68,12 @@ export const ENTITIES: Record<AdminEntity, string> = {
   topic: 'Тема',
   shelf: 'Полка витрины',
   product: 'Товар',
+  news: 'Новость',
 };
 
 /** Куда ведёт сущность в админке; null — своей карточки нет (сообщение, контакт). Товар — на свою вкладку «Каталога», все статусы. */
 export type EntityLink =
-  | { to: '/events/$id' | '/catalog/$id' | '/hosts/$id' | '/users/$id'; params: { id: string } }
+  | { to: '/events/$id' | '/catalog/$id' | '/hosts/$id' | '/users/$id' | '/news/$id'; params: { id: string } }
   | { to: '/'; search: { c: string } }
   | { to: '/accounts' | '/sources' | '/cities' | '/topics' | '/showcase' }
   | { to: '/catalog'; search: { kind: 'products'; status: 'all' } }
@@ -87,6 +92,7 @@ export function entityLink(entity: AdminEntity, id: string): EntityLink {
     case 'topic': return { to: '/topics' };
     case 'shelf': return { to: '/showcase' };
     case 'product': return { to: '/catalog', search: { kind: 'products', status: 'all' } };
+    case 'news': return { to: '/news/$id', params: { id } };
     default: return null;
   }
 }

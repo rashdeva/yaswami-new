@@ -11,6 +11,7 @@ import { useViewed } from '../hooks/useViewed.ts';
 /** Уведомления и для кого они: организаторские показываем только организатору. */
 const NOTIFICATIONS: { kind: Notification; title: string; host?: boolean }[] = [
   { kind: 'topic_digest', title: 'Новые события по моим темам' },
+  { kind: 'service_news', title: 'Новости сервиса: что появилось нового' },
   { kind: 'rsvp_confirmed', title: 'Подтверждение записи' },
   { kind: 'feedback_request', title: 'Вопрос «как прошло» после события или услуги' },
   { kind: 'guest_registered', title: 'Новые гости на моих событиях', host: true },

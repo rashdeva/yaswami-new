@@ -5,22 +5,23 @@ import { after, before, beforeEach, mock, test } from 'node:test';
 import { asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
-import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
+import type { AdminNews, AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
-import { collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
+import { newsStartParam, collectedSlug, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
 import type { CollectedEvent, CollectedMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { createDb } from './db/client.ts';
-import { adminActions, collectorCursors, contacts, conversations, guests, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
+import { news as newsTable, newsDeliveries, adminActions, collectorCursors, contacts, conversations, guests, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
 import { afterCommit, audited } from './audit.ts';
 import { AppError, updateEvent } from './services.ts';
 import { notify } from './notifications.ts';
 import { moveCoversToBucket, saveUserPhoto } from './photos.ts';
 import { bucket, setBucket } from './bucket.ts';
 import { listCollectedForAdmin, requestNextCover, requestNextVideo } from './services.ts';
+import { runNewsQueue } from './admin/news.ts';
 import { settings } from './settings.ts';
 import { digestFeedback, requestFeedback } from './feedback.ts';
 import { digestPracticeFeedback, requestPracticeFeedback } from './practice-feedback.ts';
@@ -2893,6 +2894,12 @@ const ADMIN_PAIRS: Record<string, string> = {
   admin_products_list: 'GET /admin/products',
   admin_products_update: 'PATCH /admin/products/:id',
   admin_shelves_list: 'GET /admin/shelves',
+  admin_news_list: 'GET /admin/news',
+  admin_news_get: 'GET /admin/news/:id',
+  admin_news_create: 'POST /admin/news',
+  admin_news_update: 'PATCH /admin/news/:id',
+  admin_news_test: 'POST /admin/news/:id/test',
+  admin_news_send: 'POST /admin/news/:id/send',
   admin_shelves_create: 'POST /admin/shelves',
   admin_shelves_update: 'PATCH /admin/shelves/:id',
   admin_shelves_delete: 'DELETE /admin/shelves/:id',
@@ -3430,7 +3437,7 @@ test('парность: у каждого инструмента MCP есть м
   };
   const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create'];
   const REST_ONLY = [
-    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
+    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'GET /news/:id/image', 'POST /news/:id/open', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
     'POST /admin/accounts/:id/login',
@@ -3481,13 +3488,16 @@ async function world() {
   const [product] = await db.insert(products).values({ host_id: profile!.id, title: 'Медовик', title_key: 'медовик', category: 'bakery', announcement: { url: `https://t.me/auditfood/${n}`, text: 'Медовик 55k' } }).returning();
   const [account] = await db.insert(tgAccounts).values({ label: 'Основной', phone: `+7900${base}` }).returning();
   const [shelf] = await db.insert(shelves).values({ city_id: 'danang', title: `Полка ${n}`, rule: { period: 'week' }, author: 'team', position: 1000 + n }).returning();
+  // Новость: черновик для «всех подтверждённых организаторов»; получатель — отдельный мастер, вошедший в Ясвами.
+  await db.insert(hosts).values({ telegram_id: base + 6, username: `newshost${n}`, name: 'Читатель', user_id: otherId });
+  const [newsItem] = await db.insert(newsTable).values({ title: `Новость ${n}`, text: 'Что нового', button_label: 'Открыть', screen: 'home', audience: 'hosts' }).returning();
   const source = `auditsrc${n}`;
   await db.insert(sources).values({ channel: source });
   const [conversation] = await db.insert(conversations).values({ channel: 'bot', peer_id: guestId, peer_name: 'Гость' }).returning();
   const [draft] = await db.insert(messages).values({ conversation_id: conversation!.id, direction: 'out', author: 'agent:host', text: 'Привет', status: 'draft' }).returning();
   return {
     n, hostId, guestId, otherId, eventId, t1: t1!.id, t2: t2!.id, slug: `auditchan-${n}-0`, profileId: profile!.id, practiceId: practice!.id, productId: product!.id, accountId: account!.id,
-    conversationId: conversation!.id, draftId: draft!.id, contactId: contact!.id, source, shelfId: shelf!.id,
+    conversationId: conversation!.id, draftId: draft!.id, contactId: contact!.id, source, shelfId: shelf!.id, newsId: newsItem!.id,
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -3519,6 +3529,13 @@ const CASES: Record<string, (w: World) => Case | Promise<Case>> = {
   admin_hosts_update: (w) => ({ args: { host_id: w.profileId, name: 'Игорь' }, params: { id: w.profileId }, body: { name: 'Игорь' }, entity_id: w.profileId }),
   admin_practices_update: (w) => ({ args: { practice_id: w.practiceId, status: 'published' }, params: { id: w.practiceId }, body: { status: 'published' }, entity_id: w.profileId }),
   admin_products_update: (w) => ({ args: { product_id: w.productId, status: 'published' }, params: { id: w.productId }, body: { status: 'published' }, entity_id: w.productId }),
+  admin_news_create: () => {
+    const input = { title: 'Поиск людей', text: 'Найдём тех, кто спрашивал о вашем в чатах города.', screen: 'people', audience: 'hosts_with_events' };
+    return { args: input, body: input, entity_id: (r) => r.id };
+  },
+  admin_news_update: (w) => ({ args: { news_id: w.newsId, title: 'Другая' }, params: { id: w.newsId }, body: { title: 'Другая' }, entity_id: w.newsId }),
+  admin_news_test: (w) => ({ args: { news_id: w.newsId }, params: { id: w.newsId }, body: {}, entity_id: w.newsId }),
+  admin_news_send: (w) => ({ args: { news_id: w.newsId }, params: { id: w.newsId }, body: {}, entity_id: w.newsId }),
   admin_shelves_create: (w) => {
     const input = { city_id: 'danang', title: `Новая ${w.n}`, rule: { period: 'week' } };
     return { args: input, body: input, entity_id: (r) => r.id };
@@ -3567,6 +3584,69 @@ const CASES: Record<string, (w: World) => Case | Promise<Case>> = {
     return { args: { action_id: id }, params: { id }, entity_id: w.eventId };
   },
 };
+
+test('Новости: черновик, письмо себе, отправка аудитории с включением возможности, рассыльщик, нажатие кнопки', async () => {
+  settings.adminIds = [ADMIN];
+  const admin = tma(ADMIN, 'Админ');
+  const [A, B, C, D] = [9701, 9702, 9703, 9704]; // организатор с событием, без событий, с событием, но выключил новости; гость
+  for (const id of [A, B, C, D, 9705]) await call(tma(id, `P${id}`), 'GET', '/me');
+  for (const id of [A, B, C]) await db.insert(hosts).values({ telegram_id: id, username: `news_host_${id}`, name: `Мастер ${id}`, user_id: await uid(id), status: 'published' });
+  for (const id of [A, C]) await db.insert(eventsTable).values({ id: `e_news${id}`, user_id: await uid(id), kind: 'o', name: 'Событие', start_at: new Date(Date.now() + 86_400_000), timezone: 'UTC', status: 'published' });
+  await db.update(users).set({ muted_notifications: ['service_news'] }).where(eq(users.id, await uid(C)));
+  const featuresBefore = settings.featuresOn;
+  settings.featuresOn = [];
+  try {
+    // Не команде — отказ. Черновик: картинка из data URL становится JPEG по адресу для Telegram.
+    assert.equal((await call(tma(D, `P${D}`), 'GET', '/admin/news')).status, 403);
+    const png = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#f97316' } }).png().toBuffer();
+    const made = await call(admin, 'POST', '/admin/news', { title: 'Поиск людей', text: 'Найдём тех, кто спрашивал о вашем в чатах города.', button_label: 'Попробовать', screen: 'people', feature: 'event_create', image_url: `data:image/png;base64,${png.toString('base64')}` });
+    const draft = (await made.json()) as AdminNews;
+    assert.equal(made.status, 201);
+    assert.deepEqual([draft.status, draft.audience, draft.feature, draft.delivered], ['draft', 'hosts_with_events', 'event_create', 0]);
+    const ours = async () => ((await (await call(admin, 'GET', `/admin/news/${draft.id}`)).json()) as AdminNews);
+    assert.ok((await ours()).audience_count >= 2, 'A и C — организаторы с событиями; B без событий не входит');
+    const image = await app.request(new URL(draft.image_url!).pathname.replace('/api', ''));
+    const meta = await sharp(Buffer.from(await image.arrayBuffer())).metadata();
+    assert.deepEqual([image.status, meta.format, meta.width], [200, 'jpeg', 1280], 'картинка уменьшена до 1280');
+    assert.equal((await call(admin, 'PATCH', `/admin/news/${draft.id}`, { title: 'Новое: поиск людей' })).status, 200);
+    assert.equal((await call(admin, 'PATCH', `/admin/news/${draft.id}`, { screen: 'nowhere' })).status, 400);
+
+    // Себе: одно фото с подписью и кнопкой в нужный экран; больше никому.
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', `/admin/news/${draft.id}/test`, {})).status, 200);
+    assert.deepEqual(sent.map(([m, b]) => [m, b.chat_id]), [['sendPhoto', ADMIN]]);
+    assert.match(sent[0]![1].caption, /^Новое: поиск людей\n\nНайдём тех/);
+    assert.equal(sent[0]![1].reply_markup.inline_keyboard[0][0].text, 'Попробовать');
+    assert.match(sent[0]![1].reply_markup.inline_keyboard[0][0].url, new RegExp(`startapp=${newsStartParam(draft.id)}$`));
+
+    // Отправка: снимок аудитории в очередь, возможность включена получателям; правка и повтор — отказ.
+    const sending = (await (await call(admin, 'POST', `/admin/news/${draft.id}/send`, {})).json()) as AdminNews;
+    assert.equal(sending.status, 'sending');
+    const queued = await db.select().from(newsDeliveries).where(eq(newsDeliveries.news_id, draft.id));
+    const got = new Set(queued.map((q) => q.user_id));
+    assert.ok(got.has(await uid(A)) && got.has(await uid(C)) && !got.has(await uid(B)) && !got.has(await uid(D)));
+    const features = async (id: number) => ((await (await call(tma(id, `P${id}`), 'GET', '/me')).json()) as Me).features;
+    assert.deepEqual([await features(A), await features(B)], [['event_create'], []], 'анонс включает возможность только получателям');
+    assert.deepEqual(await (await call(admin, 'PATCH', `/admin/news/${draft.id}`, { title: 'x' })).json(), { error: 'news_sent' });
+    assert.deepEqual(await (await call(admin, 'POST', `/admin/news/${draft.id}/send`, {})).json(), { error: 'news_sent' });
+
+    // Рассыльщик: A получает, C выключил новости — пропущен; кончилась очередь — Новость отправлена.
+    sent.length = 0;
+    while (await runNewsQueue(db));
+    assert.ok(sent.some(([m, b]) => m === 'sendPhoto' && b.chat_id === A));
+    assert.ok(!sent.some(([, b]) => b.chat_id === C), 'выключившему новости не пишем');
+    const after = await ours();
+    assert.deepEqual([after.status, after.queued, after.skipped >= 1, after.delivered >= 1], ['sent', 0, true, true]);
+
+    // A нажал кнопку: приложение открывает экран Новости, нажатие считается один раз.
+    assert.deepEqual(await (await call(tma(A, `PA`), 'POST', `/news/${draft.id}/open`, {})).json(), { path: '/people' });
+    await call(tma(A, `PA`), 'POST', `/news/${draft.id}/open`, {});
+    assert.equal((await ours()).clicked, 1);
+    assert.equal((await call(tma(A, `PA`), 'POST', '/news/00000000-0000-0000-0000-000000000000/open', {})).status, 404);
+  } finally {
+    settings.featuresOn = featuresBefore;
+  }
+});
 
 test('журнал: каждое изменяющее действие команды оставляет запись — кто, откуда, что и с чем', async () => {
   settings.adminIds = [ADMIN];

@@ -5,7 +5,7 @@ import * as z from 'zod';
 import type { CollectedEventItem, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, AdminGuestUpdateInput, CityCreateInput, CityUpdateInput,
-  CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
+  CityFilterInput, NewsCreateInput, NewsUpdateInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
   TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
@@ -542,6 +542,32 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
       title: 'Cities', readOnly: true, shape: {},
       description: 'All cities, archived ones too (`launch_status`), oldest first. Sources, catalogue events, organizers and events carry `city_id`; the public catalogue, hosts_list, products_list and search take `city_id` (the first city without it) and show neighbour cities within 25 km too — set `latitude`/`longitude` for that.',
     }, () => admin.listCities(db));
+
+    const news_id = z.uuid().describe('News id from admin_news_list');
+    tool('admin_news_list', {
+      title: 'Service news', readOnly: true, shape: {},
+      description: 'News the team sends to users about what is new in the service, newest first: text, button screen, audience, the feature it enables, status (draft, sending, sent) and delivery counters (`delivered`, `failed`, `skipped`, `queued`, `clicked`); `audience_count` of a draft is how many people would get it now.',
+    }, () => admin.listNews(db));
+    tool('admin_news_get', {
+      title: 'One news item', readOnly: true, shape: { news_id },
+      description: 'One news item with delivery counters. Errors: not_found.',
+    }, (a) => admin.getNews(db, a.news_id));
+    tool('admin_news_create', {
+      title: 'Draft a news item', shape: NewsCreateInput.shape,
+      description: 'Draft a news item about something new in the service: a short `title`, two or three sentences of `text` about what the person can now do, the button and the mini app `screen` it opens, the `audience`, and the `feature` to enable for recipients when it is sent (or null). It is only a draft: nothing is sent. Write in plain Russian, no exclamation marks, no invented numbers. Errors: bad_image.',
+    }, (a) => admin.createNews(db, ctx, a));
+    tool('admin_news_update', {
+      title: 'Edit a news draft', shape: { news_id, ...NewsUpdateInput.shape },
+      description: 'Edit a draft news item; only passed fields change. Errors: not_found, news_sent — it has been sent and cannot change, bad_image.',
+    }, ({ news_id: id, ...input }) => admin.updateNews(db, ctx, id, input));
+    tool('admin_news_test', {
+      title: 'Send a news item to myself', shape: { news_id },
+      description: 'Send the news item to the caller\'s own bot chat to see how it looks in Telegram. Nobody else gets it. Errors: not_found, no_bot_chat — the caller has not opened the bot, telegram_failed.',
+    }, (a) => admin.testNews(db, ctx, a.news_id));
+    tool('admin_news_send', {
+      title: 'Send a news item to its audience', destructive: true, shape: { news_id },
+      description: 'Send the news item to everyone in its audience and enable its `feature` for each of them. It cannot be undone or sent twice. Call only when a person on the team explicitly asked to send this item now — never on your own. Errors: not_found, news_sent, news_audience_empty.',
+    }, (a) => admin.sendNews(db, ctx, a.news_id));
 
     tool('admin_cities_create', {
       title: 'Add city', shape: CityCreateInput.shape,

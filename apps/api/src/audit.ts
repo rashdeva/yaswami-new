@@ -9,7 +9,7 @@ import type { AdminAction, AdminActionList, AdminActionListInput, AdminEntity, U
 import type { Db } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
 import {
-  adminActions, cities, contacts, conversations, eventFeedback, events, guests, hostSearches, hosts, messages, photos, practiceFeedback, practices, practiceSignups, products, shares, shelves, sources, topics,
+  adminActions, cities, contacts, conversations, eventFeedback, events, guests, hostSearches, hosts, messages, news, photos, practiceFeedback, practices, practiceSignups, products, shares, shelves, sources, topics,
   ticketTypes, tgAccounts, users,
 } from './db/schema.ts';
 import { AppError } from './services.ts';
@@ -87,6 +87,8 @@ const KINDS: Record<AdminEntity, Kind> = {
   shelf: { root: shelves, key: shelves.id },
   // posted_at и updated_at сдвигает сборщик при каждом повторе товара: в снимке они ломали бы отмену.
   product: { root: products, key: products.id, omit: ['posted_at', 'updated_at'] },
+  // Картинка тяжёлая и в снимок не входит; доставки — не снимок: отправку не отменяют.
+  news: { root: news, key: news.id, omit: ['image', 'image_at'] },
 };
 
 /** Снимок — JSON: даты строками ISO, байты (фото) — base64. Строки детей по порядку, чтобы снимки сравнивались. */
