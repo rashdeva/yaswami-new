@@ -1,9 +1,9 @@
 // Переписка: лента, переписка одного диалога и действия над диалогом и черновиком.
 import { useQuery } from '@tanstack/react-query';
-import type { DraftSendInput, InboxSendInput } from '@yaswami/core';
+import type { DraftSendInput, InboxSendInput, OutgoingMedia } from '@yaswami/core';
 import { useState } from 'react';
 import { api, ApiError } from '../api.ts';
-import type { Account, Conv, Outgoing } from '../api.ts';
+import type { Account, Conv } from '../api.ts';
 import { sendFrom } from '../lib/inbox.ts';
 import { keys } from './keys.ts';
 import { useAct } from './useAct.ts';
@@ -47,9 +47,12 @@ export function useThread(conversation: string | undefined) {
 export function useConversationActions() {
   const undoConv = (c: Conv) => ['conversation', c.id] as ['conversation', string];
   return {
-    /** Сообщение человеку уходит в Telegram: не отменяется. С файлом — сначала файл в бакет, текст становится подписью. */
-    send: useAct(async ({ id, file, ...input }: { id: string; file?: Outgoing | null } & InboxSendInput) =>
-      api.inboxSend(id, { ...input, ...(file ? { media: [await api.inboxMediaUpload(id, file)] } : {}) })),
+    /**
+     * Сообщение человеку уходит в Telegram: не отменяется. Файл к этому времени уже загружается (useAttachment):
+     * `media` — обещание его загрузки, сообщение уходит, как только она закончится; текст становится подписью.
+     */
+    send: useAct(async ({ id, media, ...input }: { id: string; media?: Promise<OutgoingMedia> | null } & Omit<InboxSendInput, 'media'>) =>
+      api.inboxSend(id, { ...input, ...(media ? { media: [await media] } : {}) })),
     /** Отправить черновик агента; `text` — наша правка, `account_id` — с какого аккаунта. Не отменяется. */
     sendDraft: useAct(({ id, ...input }: { id: string } & DraftSendInput) => api.draftSend(id, { ...input, text: input.text || undefined })),
     /** Сохранить правку черновика, не отправляя. */

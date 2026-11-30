@@ -70,7 +70,7 @@ export function FeedScreen() {
                   onSave={(text) => saveDraft({ id: pending.id, text }, { onSuccess: () => setEdited(({ [pending.id]: _, ...rest }) => rest) })}
                   onSend={() => sendDraft({ id: pending.id, text: edited[pending.id], account_id: from(c).account })} onReject={() => rejectDraft(pending.id)} from={from(c)}
                 />
-              ) : <Reply from={from(c)} onSend={(text, file, sent) => send({ id: c.id, text, file, account_id: from(c).account }, sent)} />}
+              ) : <Reply conversation={c.id} from={from(c)} onSend={(text, media, sent) => send({ id: c.id, text, media, account_id: from(c).account }, sent)} />}
               {/* Отвечать не нужно: «Готово» снимает ожидание, «Скрыть» убирает диалог до нового сообщения человека. */}
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => done(c)}><CheckIcon />Готово <Kbd className="hidden xl:inline-flex">D</Kbd></Button>
@@ -103,7 +103,7 @@ export function FeedScreen() {
                 </ItemTitle>
                 <Attachments media={m.meta?.media} />
                 <ItemDescription className="line-clamp-none whitespace-pre-wrap">{m.text}</ItemDescription>
-                {sel && <Reply from={from(c)} onSend={(text, file, sent) => send({ id: c.id, text, file, account_id: from(c).account }, sent)} />}
+                {sel && <Reply conversation={c.id} from={from(c)} onSend={(text, media, sent) => send({ id: c.id, text, media, account_id: from(c).account }, sent)} />}
               </ItemContent>
               <ItemDescription>{time(m.created_at)}</ItemDescription>
             </Item>
@@ -120,7 +120,7 @@ export function FeedScreen() {
               <SheetDescription>{cur.c.peer_username && `@${cur.c.peer_username} · `}{person(cur.c)} · пишет {via(cur.c, feed.accounts)} · {cur.c.mode === 'human' ? 'диалог ведёте вы' : 'отвечает агент'}</SheetDescription>
             </SheetHeader>
             <Thread conversation={cur.c} messages={thread} me={feed.me} accounts={feed.accounts} typing={typing.filter((t) => t.conversation_id === cur.c.id)} />
-            <Reply className="p-4" from={from(cur.c)} onSend={(text, file, sent) => send({ id: cur.c.id, text, file, account_id: from(cur.c).account }, sent)} />
+            <Reply className="p-4" conversation={cur.c.id} from={from(cur.c)} onSend={(text, media, sent) => send({ id: cur.c.id, text, media, account_id: from(cur.c).account }, sent)} />
           </SheetContent>
         )}
       </Sheet>
