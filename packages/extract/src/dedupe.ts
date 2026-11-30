@@ -15,12 +15,20 @@ function titleSimilarity(a: E, b: E) {
   return common / (x.size + y.size - common || 1);
 }
 
+const minutes = (e: E) => Number(time(e).slice(0, 2)) * 60 + Number(time(e).slice(3, 5));
+/** Насколько может разойтись время одного анонса в разных каналах: ИИ берёт то сбор («регистрация с 19:30»), то начало (20:00). */
+const SHIFT_MINUTES = 60;
+
 export function isSameEvent(a: E, b: E): boolean {
   if (day(a) !== day(b)) return false;
   // 00:00 — «время не указано» (так просит промпт), с ним совпадает любое время этого дня.
   const sameTime = time(a) === time(b) || time(a) === '00:00' || time(b) === '00:00';
   const sameContact = contact(a) && contact(a) === contact(b);
-  return sameTime && !!(sameContact || titleSimilarity(a, b) >= 0.6);
+  const similar = titleSimilarity(a, b) >= 0.6;
+  if (sameTime) return !!(sameContact || similar);
+  // Время разошлось ненамного — то же событие, только если совпали и контакт, и название: у студии в соседние часы
+  // идут разные занятия («YOGA Hatha» и «YOGA FYSM»), их названия не похожи.
+  return !!sameContact && similar && Math.abs(minutes(a) - minutes(b)) <= SHIFT_MINUTES;
 }
 
 const likeWords = (e: E) => new Set(`${e.title} ${e.tags.join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
