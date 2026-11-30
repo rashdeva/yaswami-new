@@ -21,6 +21,7 @@
   --b: #a855f7;
   --col: 430px;
   --spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* сильный ease-out для появлений */
   color-scheme: light;
 }
 :root[data-theme='dark'] {

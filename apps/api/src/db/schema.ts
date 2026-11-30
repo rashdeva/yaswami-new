@@ -407,9 +407,10 @@ export const hostSearches = pgTable(
     query: text().notNull(),
     status: text().$type<HostSearchStatus>().notNull().default('active'),
     keywords: text().array(), // null — сборщик ещё не вывел; сбрасывается при смене query
+    notified_at: at('notified_at'), // разовый поиск: когда организатору написали о результате (finishHostSearch)
     created_at: at('created_at').notNull().defaultNow(),
   },
-  (t) => [index('host_searches_host_idx').on(t.host_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused')`)],
+  (t) => [index('host_searches_host_idx').on(t.host_id), check('host_searches_status_check', sql`${t.status} in ('suggested', 'active', 'paused', 'queued', 'done')`)],
 );
 
 // Находка по Запросу: сообщение из чата, подошедшее по мнению ИИ. Пишет сборщик (store.mjs, saveSearchMatch).
@@ -424,6 +425,7 @@ export const hostSearchMatches = pgTable(
     author_id: telegramId('author_id').notNull(),
     author_name: text().notNull(),
     author_username: text(),
+    author_photo_url: text(), // аватарка автора в нашем бакете; пишет сборщик
     text: text().notNull(),
     sent_at: at('sent_at').notNull(),
     created_at: at('created_at').notNull().defaultNow(),

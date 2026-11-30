@@ -1,42 +1,43 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HostSearchUpdateInput } from '@yaswami/core';
+import { matchReplyUrl } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { api } from '../api.ts';
 import { openExternal } from '../tg.ts';
 import { keys } from './keys.ts';
 
+/** Как часто спрашивать сервер, пока разовый поиск ждёт сборщика: проход идёт минуты. */
+const WAITING_MS = 15_000;
+
 /**
- * Запросы организатора и Находки по ним. Первый раз сервер сам предлагает Запросы по его Practice — выключенными.
- * Изменения обновляют список Запросов; удаление — и Находки: вместе с Запросом уходят его.
+ * Разовый поиск людей и Находки по нему. Первый раз сервер сам предлагает запросы по Practice организатора — их
+ * экран показывает подсказками. Пока поиск ждёт сборщика, список поисков и Находки обновляются сами.
  */
 export function useHostSearches() {
   const client = useQueryClient();
-  const searches = useQuery({ queryKey: keys.hostSearches, queryFn: api.listHostSearches });
-  const matches = useQuery({ queryKey: keys.hostSearchMatches, queryFn: api.listHostSearchMatches });
-  const refresh = () => client.invalidateQueries({ queryKey: keys.hostSearches });
-
-  const create = useMutation({ mutationFn: (query: string) => api.createHostSearch({ query }), onSuccess: () => { track('host_search_created'); return refresh(); } });
-  const update = useMutation({
-    mutationFn: ({ id, ...input }: HostSearchUpdateInput & { id: string }) => api.updateHostSearch(id, input),
-    onSuccess: (_, { status }) => { if (status) track(status === 'active' ? 'host_search_enabled' : 'host_search_paused'); return refresh(); },
+  const searches = useQuery({
+    queryKey: keys.hostSearches,
+    queryFn: api.listHostSearches,
+    refetchInterval: (q) => (q.state.data?.entries.some((s) => s.status === 'queued') ? WAITING_MS : false),
   });
-  const remove = useMutation({
-    mutationFn: api.deleteHostSearch,
-    onSuccess: () => Promise.all([refresh(), client.invalidateQueries({ queryKey: keys.hostSearchMatches })]),
+  const waiting = searches.data?.entries.some((s) => s.status === 'queued') ?? false;
+  const matches = useQuery({ queryKey: keys.hostSearchMatches, queryFn: api.listHostSearchMatches, refetchInterval: waiting ? WAITING_MS : false });
+
+  const run = useMutation({
+    mutationFn: (query: string) => api.runHostSearch({ query }),
+    onSuccess: () => { track('host_search_run'); return client.invalidateQueries({ queryKey: keys.hostSearches }); },
   });
 
   return {
     searches: searches.data?.entries ?? null,
+    runsLeft: searches.data?.runs_left ?? 0,
     matches: matches.data?.entries ?? null,
     failed: searches.error ?? matches.error,
-    create: create.mutateAsync,
-    setActive: (id: string, active: boolean) => update.mutateAsync({ id, status: active ? 'active' : 'paused' }),
-    remove: remove.mutateAsync,
+    run: run.mutateAsync,
   };
 }
 
-/** Написать найденному человеку: в личку по username, а без него — к его сообщению в чате. */
-export function contactMatch(match: { author_username: string | null; url: string }) {
+/** Ответить найденному человеку: в личку по username с готовым черновиком, а без него — к его сообщению в чате. */
+export function contactMatch(match: { author_username: string | null; url: string; text: string }) {
   track('host_search_match_opened');
-  openExternal(match.author_username ? `https://t.me/${match.author_username}` : match.url);
+  openExternal(match.author_username ? matchReplyUrl(match.author_username, match.text) : match.url);
 }

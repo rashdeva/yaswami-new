@@ -10,7 +10,7 @@ import { createStore } from './store.mjs';
 import { contactFor, fetchProfile, syncHostPhotos } from './host.mjs';
 import { backfillTopics, classifyPractices } from './backfill.mjs';
 import { createSender } from './sender.mjs';
-import { fetchLeads } from './lead.mjs';
+import { fetchHistory, fetchLeads, pickSearchCandidates } from './lead.mjs';
 import { resolveAuthor, saveOffers } from './offers.mjs';
 import { pickProducts, saveProducts, uploadFirstPhoto } from './products.mjs';
 import { collectedCoverKey, PRODUCT_TTL_DAYS, sameExtracted } from '@yaswami/core';
@@ -189,6 +189,64 @@ async function activeSearches() {
     await sleep(llmPauseMs);
   }
   return searches;
+}
+
+// Разовый поиск людей (host_searches_run, статус queued): один проход по истории больших чатов города организатора.
+const SEARCH_HISTORY_DAYS = Number(env.SEARCH_HISTORY_DAYS ?? 14);
+// Сколько сообщений на один поиск проверяет ИИ — свежие первыми: слишком общие слова не должны съесть дневную квоту.
+const SEARCH_CANDIDATES_MAX = Number(env.SEARCH_CANDIDATES_MAX ?? 60);
+
+/**
+ * Аватарка автора Находки — маленькое превью Telegram (160px) в нашем бакете: экран показывает Находку как сообщение
+ * в чате. Нет бакета, фото скрыто или не скачалось — null, экран нарисует букву.
+ */
+async function avatarOf(sender) {
+  if (!bucket || !sender?.photo || sender.photo.className === 'UserProfilePhotoEmpty') return null;
+  const data = await userbot.downloadProfilePhoto(sender, { isBig: false }).catch(() => null);
+  if (!data?.length) return null;
+  const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+  return bucket.put(`people/${sender.id}-${hash}.jpg`, data, 'image/jpeg').catch(() => null);
+}
+
+async function runQueuedSearches(chats) {
+  for (const search of await store.queuedSearches()) {
+    if (!search.keywords) {
+      search.keywords = await matcher.keywords(search.query).catch((e) => (console.error(`слова поиска ${search.id}: ${e.message}`), null));
+      if (!search.keywords) continue; // лимит ИИ — повторим в следующий проход
+      await store.saveSearchKeywords(search.id, search.query, search.keywords);
+      await sleep(llmPauseMs);
+    }
+    const candidates = [];
+    const senders = new Map(); // автор → его объект Telegram: по нему качаем аватарку тем, кто подошёл
+    let flood = false;
+    for (const { chat } of chats.filter((c) => c.city_id === search.city_id)) {
+      const messages = await fetchHistory(userbot, chat, SEARCH_HISTORY_DAYS).catch((e) => {
+        if (e.seconds) flood = true; // Telegram просит подождать — весь поиск повторим позже
+        else console.error(`история @${chat}: ${e.message}`); // чат пропал или закрыт — без него
+        return [];
+      });
+      if (flood) break;
+      for (const m of messages) if (m.sender) senders.set(Number(m.sender.id), m.sender);
+      candidates.push(...pickSearchCandidates(chat, messages, [search], Date.now(), SEARCH_HISTORY_DAYS * 86_400_000));
+      await sleep(2000);
+    }
+    if (flood) continue;
+    // Один человек мог спросить несколько раз — проверяем его самое свежее сообщение.
+    const latest = new Map();
+    for (const c of candidates.sort((a, b) => b.sent_at.localeCompare(a.sent_at))) if (!latest.has(c.author.id)) latest.set(c.author.id, c);
+    let found = 0;
+    for (const { searches: fit, ...message } of [...latest.values()].slice(0, SEARCH_CANDIDATES_MAX)) {
+      const ids = await matcher.matching(message.text, fit).catch((e) => (console.error(`находки ${message.url}: ${e.message}`), []));
+      const photo_url = ids.length ? await avatarOf(senders.get(message.author.id)) : null;
+      for (const search_id of ids) await store.saveSearchMatch({ search_id, ...message, photo_url });
+      found += ids.length ? 1 : 0;
+      await sleep(llmPauseMs);
+    }
+    await store.searchDone(search.id);
+    // Организатору напишет API (бот); не достучались — поиск всё равно сделан, Находки на экране.
+    await toApi('host-search-done', { search_id: search.id }).catch((e) => console.error(`уведомление о поиске ${search.id}: ${e.message}`));
+    console.log(`разовый поиск «${search.query}»: ${latest.size} кандидатов, ${found} подошли`);
+  }
 }
 
 /** Один чат города: вопросы — в API, Находки и мастера — в базу. */
@@ -532,6 +590,7 @@ do {
     await pollLeads(chat, searches).catch((e) => failed(chat.chat, `вопросы ${chat.chat}`, e));
     await sleep(2000);
   }
+  if (chats.length) await runQueuedSearches(chats).catch((e) => console.error(`разовый поиск: ${e.message}`));
   await refreshPosts().catch((e) => console.error(`публикации: ${e.message}`));
   // Старые события — по REFRESH_PER_PASS публикаций за проход; без бакета не трогаем: медиа некуда класть.
   if (bucket) await refreshOld({

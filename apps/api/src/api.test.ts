@@ -14,7 +14,7 @@ import type { CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/cor
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { createDb } from './db/client.ts';
-import { adminActions, collectorCursors, contacts, conversations, guests, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
+import { adminActions, collectorCursors, contacts, conversations, guests, hostSearches, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
 import { afterCommit, audited } from './audit.ts';
 import { AppError, updateEvent } from './services.ts';
 import { notify } from './notifications.ts';
@@ -300,7 +300,7 @@ test('MCP: список инструментов, создание событи�
   assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), [
     'cities_list', 'collected_events_claim', 'collected_events_get', 'collected_events_list', 'collected_events_signup', 'contacts_list',
     'events_create', 'events_get', 'events_list', 'events_rsvp', 'events_ticket_types_create', 'events_ticket_types_delete',
-    'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_update',
+    'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_run', 'host_searches_update',
     'hosts_get', 'hosts_get_self', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
   ]);
   const create = tools.find((t: { name: string }) => t.name === 'events_create');
@@ -1462,6 +1462,18 @@ test('переписка: бот пишет всё в базу, админ от�
   assert.equal(cake.host_id, mine!.id, 'товар на странице самого человека, а не владельца токена');
   const massage = await tool('person_practices_create', { ticket, title: 'Массаж спины', price: '500k за час' });
   assert.deepEqual([massage.host_id, massage.topic, massage.status], [mine!.id, 'другое', 'pending']);
+  // Организатор просит в переписке найти ему учеников: роль запускает разовый поиск за него — по его возможности и лимиту.
+  assert.deepEqual(await tool('person_host_searches_run', { ticket, query: 'хотят научиться петь' }), { error: 'feature_off' });
+  const featuresBefore = settings.featuresOn;
+  settings.featuresOn = [...featuresBefore, 'people_search'];
+  try {
+    assert.equal((await tool('person_host_searches_run', { ticket, query: 'хотят научиться петь' })).status, 'queued');
+    const listed = await tool('person_host_searches_list', { ticket });
+    assert.deepEqual([listed.runs_left, listed.entries.find((e: any) => e.status === 'queued')?.query], [0, 'хотят научиться петь']);
+    assert.deepEqual((await tool('person_host_searches_matches_list', { ticket })).entries, []);
+  } finally {
+    settings.featuresOn = featuresBefore;
+  }
   const view = (await (await call(tma(71, 'Аня'), 'GET', `/events/${made.event.id}`)).json()) as EventView;
   assert.deepEqual([view.event.name, view.is_host], ['Йога на рассвете', true], 'событие принадлежит человеку, а не владельцу токена');
   settings.supportKey = '';
@@ -3450,6 +3462,63 @@ test('Запросы организатора: предложения по Pract
   assert.equal(((await (await call(masha, 'GET', '/host-searches/matches')).json()) as HostSearchMatchList).entries.length, 0);
 });
 
+test('разовый поиск людей: только с возможностью people_search, не больше HOST_SEARCH_RUNS раз, ни включить, ни удалить', async () => {
+  await insertHosts([{ telegram_id: 9111, username: 'anton_vocal', name: 'Антон' }]);
+  const anton = tma(9111, 'Антон');
+  await call(anton, 'GET', '/me'); // входит — профиль организатора становится подтверждённым
+  const list = async () => (await (await call(anton, 'GET', '/host-searches')).json()) as HostSearchList;
+  const [features, runs] = [settings.featuresOn, settings.hostSearchRuns];
+  try {
+    // Возможность по умолчанию выключена: поиска нет, и сервер это держит сам.
+    settings.featuresOn = ['event_create'];
+    assert.equal((await list()).runs_left, 0);
+    const off = await call(anton, 'POST', '/host-searches/run', { query: 'хотят научиться петь' });
+    assert.deepEqual([off.status, await off.json()], [403, { error: 'feature_off' }]);
+
+    settings.featuresOn = ['event_create', 'people_search'];
+    settings.hostSearchRuns = 1;
+    assert.equal((await list()).runs_left, 1);
+    const ran = await call(anton, 'POST', '/host-searches/run', { query: 'хотят научиться петь' });
+    const search = (await ran.json()) as HostSearch;
+    assert.deepEqual([ran.status, search.query, search.status, search.keywords], [201, 'хотят научиться петь', 'queued', null], 'ждёт сборщика');
+    assert.equal((await list()).runs_left, 0);
+    const again = await call(anton, 'POST', '/host-searches/run', { query: 'ищут уроки вокала' });
+    assert.deepEqual([again.status, await again.json()], [429, { error: 'runs_limit' }]);
+
+    // Разовый поиск не включить постоянным и не удалить, чтобы запустить новый.
+    assert.deepEqual(await (await call(anton, 'PATCH', `/host-searches/${search.id}`, { status: 'active' })).json(), { error: 'search_once' });
+    assert.equal((await call(anton, 'DELETE', `/host-searches/${search.id}`)).status, 409);
+    // Сборщик отработал — поиск всё равно считается в лимит.
+    await db.update(hostSearches).set({ status: 'done' }).where(eq(hostSearches.id, search.id));
+    assert.equal((await list()).runs_left, 0);
+    // Лимит подняли — можно ещё раз.
+    settings.hostSearchRuns = 2;
+    assert.equal((await list()).runs_left, 1);
+    assert.equal((await call(anton, 'POST', '/host-searches/run', { query: 'ищут уроки вокала' })).status, 201);
+
+    // Сборщик закончил: организатору приходит сообщение в бота с числом найденных, один раз.
+    settings.collectorSecret = 'collector-secret';
+    await db.insert(hostSearchMatches).values({ search_id: search.id, chat: 'danang_chat', message_id: 7, url: 'https://t.me/danang_chat/7', author_id: 501, author_name: 'Лена', author_username: 'lena', author_photo_url: null, text: 'Подскажите педагога по вокалу', sent_at: new Date() });
+    const done = (search_id: string) => app.request('/internal/host-search-done', { method: 'POST', headers: { 'content-type': 'application/json', 'x-collector-secret': 'collector-secret' }, body: JSON.stringify({ search_id }) });
+    sent.length = 0;
+    assert.equal((await done(search.id)).status, 204);
+    const toAnton = () => sent.filter(([m, b]) => (m === 'sendMessage' || m === 'sendWidget') && b.chat_id === 9111).map(([, b]) => String(b.text ?? b.caption));
+    assert.equal(toAnton().length, 1);
+    assert.match(toAnton()[0]!, /Нашли 1 человек/);
+    assert.match(toAnton()[0]!, /Подскажите педагога по вокалу/);
+    await done(search.id);
+    assert.equal(toAnton().length, 1, 'повтор сигнала второго сообщения не шлёт');
+    assert.equal((await app.request('/internal/host-search-done', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ search_id: search.id }) })).status, 403, 'без секрета сборщика — отказ');
+    settings.collectorSecret = '';
+
+    // Не организатор — отказ, даже с возможностью; пустой запрос — ошибка входа.
+    assert.equal((await call(tma(9112, 'Гость'), 'POST', '/host-searches/run', { query: 'хотят петь' })).status, 403);
+    assert.equal((await call(anton, 'POST', '/host-searches/run', { query: 'а' })).status, 400);
+  } finally {
+    [settings.featuresOn, settings.hostSearchRuns] = [features, runs];
+  }
+});
+
 test('парность: у каждого инструмента MCP есть маршрут REST и наоборот', async () => {
   const PAIRS: Record<string, string> = {
     collected_events_list: 'GET /collected-events',
@@ -3476,6 +3545,7 @@ test('парность: у каждого инструмента MCP есть м
     practices_create: 'POST /practices',
     host_searches_list: 'GET /host-searches',
     host_searches_create: 'POST /host-searches',
+    host_searches_run: 'POST /host-searches/run',
     host_searches_update: 'PATCH /host-searches/:id',
     host_searches_delete: 'DELETE /host-searches/:id',
     host_searches_matches_list: 'GET /host-searches/matches',
@@ -3489,9 +3559,9 @@ test('парность: у каждого инструмента MCP есть м
     events_ticket_types_delete: 'DELETE /ticket-types/:id',
     ...ADMIN_PAIRS,
   };
-  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create'];
+  const MCP_ONLY = ['person_events_list', 'person_events_get', 'person_events_create', 'person_events_update', 'person_sources_add', 'person_products_create', 'person_practices_create', 'person_host_searches_list', 'person_host_searches_run', 'person_host_searches_matches_list'];
   const REST_ONLY = [
-    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
+    'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /internal/host-search-done', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
     'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media',
@@ -3867,7 +3937,7 @@ test('безопасность: чужой контакт не даёт прав
   const rpc = async (auth: string, method: string, params?: object) => (await (await call(auth, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params })).json()) as any;
   const names = async (auth: string) => ((await rpc(auth, 'tools/list')).result.tools as { name: string }[]).map((t) => t.name).sort();
   const role = `Bearer ${await issueToken(db, await uid(70), { scope: 'support' })}`;
-  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
+  assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_host_searches_list', 'person_host_searches_matches_list', 'person_host_searches_run', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
   assert.deepEqual(await names(`Bearer ${await issueToken(db, await uid(70), { scope: 'catalog' })}`), ['collected_events_list', 'hosts_list', 'products_get', 'products_list', 'search']);
   const denied = await rpc(role, 'tools/call', { name: 'admin_users_search', arguments: {} });
   assert.ok(denied.error || denied.result.isError, 'инструмент команды токену роли не отвечает');

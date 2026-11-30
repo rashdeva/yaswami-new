@@ -1,5 +1,5 @@
 // Клиент API. Формы запросов и ответов — из @yaswami/core, те же, что проверяет бэк.
-import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostItem, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchMatchList, HostSearchUpdateInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
+import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostItem, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchRunInput, HostSearchMatchList, HostSearchUpdateInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
 import { track } from './analytics.ts';
 import { inTelegram, siteArrival, tg } from './tg.ts';
 
@@ -25,7 +25,9 @@ const MESSAGES: Record<string, string> = {
   not_found: 'Событие не найдено',
   product_not_found: 'Товар не найден', // бэк отвечает общим not_found — getProduct подменяет код, чтобы текст был про товар
   forbidden: 'Это может только организатор',
-  feature_off: 'Создавать события пока могут только организаторы',
+  feature_off: 'Эта возможность вам пока не открыта',
+  runs_limit: 'Поиск уже запущен — повторить пока нельзя',
+  search_once: 'Разовый поиск нельзя изменить или удалить',
   events_limit: 'Бесплатные события закончились. Подписка для большего числа скоро появится',
   already_claimed: 'Это событие уже подтвердил организатор',
   unauthorized: 'Не получилось войти. Откройте приложение заново',
@@ -100,6 +102,7 @@ export const api = {
   addSource: (input: SourceAddInput) => request<SourceSubmission>('POST', '/sources', input),
   listHostSearches: () => request<Wire<HostSearchList>>('GET', '/host-searches'),
   createHostSearch: (input: HostSearchCreateInput) => request<Wire<HostSearch>>('POST', '/host-searches', input),
+  runHostSearch: (input: HostSearchRunInput) => request<Wire<HostSearch>>('POST', '/host-searches/run', input),
   updateHostSearch: (id: string, input: HostSearchUpdateInput) => request<Wire<HostSearch>>('PATCH', `/host-searches/${encodeURIComponent(id)}`, input),
   deleteHostSearch: (id: string) => request<void>('DELETE', `/host-searches/${encodeURIComponent(id)}`),
   listHostSearchMatches: () => request<Wire<HostSearchMatchList>>('GET', '/host-searches/matches'),

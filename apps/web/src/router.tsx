@@ -53,6 +53,8 @@ const root = createRootRoute({
     if (++navigations > 1 || !startParam) return;
     const hostId = startHostId(startParam);
     if (hostId) throw redirect({ to: '/hosts/$id', params: { id: hostId }, replace: true });
+    // Из сообщения бота «Нашли N человек» (people_found) — сразу «Поиск людей».
+    if (startParam === 'people') throw redirect({ to: '/people', replace: true });
     throw startParam.startsWith('c_')
       ? redirect({ to: '/e/$id', params: { id: startParam.slice(2) }, replace: true })
       : redirect({ to: '/events/$id', params: { id: startParam }, replace: true });
@@ -291,6 +293,7 @@ function MyEvents() {
   const { events, collected: seen, total, failed } = useMyEvents();
   const { onKind } = useShell();
   const { me } = useSession();
+  const canSearchPeople = useFeature('people_search');
   // Аудитория есть у того, кто ведёт события или услуги: у остальных запрос не делаем.
   const audience = useContacts(!!me?.host_id || (events ?? []).some((e) => e.is_host));
   if (failed) return <Failed error={failed} />;
@@ -304,7 +307,7 @@ function MyEvents() {
       onOpen={(id) => void navigate({ to: '/events/$id', params: { id } })}
       onOpenCollected={(item) => void navigate({ to: '/e/$id', params: { id: item.id } })}
       onNew={() => void navigate({ to: '/add' })}
-      onPeople={me?.host_id ? () => void navigate({ to: '/people' }) : null}
+      onPeople={me?.host_id && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
       onKind={onKind}
     />
   );
@@ -341,13 +344,14 @@ const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settin
 
 /** Поиск людей — только подтверждённому организатору; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
-  const { me } = useSession();
+  const { me, city } = useSession();
   const { toast } = useShell();
-  const { searches, matches, failed, create, setActive, remove } = useHostSearches();
-  if (!me?.host_id) return <Navigate to="/my" replace />;
+  const allowed = useFeature('people_search');
+  const { searches, matches, runsLeft, failed, run } = useHostSearches();
+  if (!me?.host_id || !allowed) return <Navigate to="/my" replace />;
   if (failed) return <Failed error={failed} />;
   if (!searches || !matches) return <Spinner />;
-  return <PeopleScreen searches={searches} matches={matches} onCreate={create} onActive={setActive} onRemove={remove} onContact={contactMatch} toast={toast} />;
+  return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} city={city} onRun={run} onContact={contactMatch} toast={toast} />;
 }
 const people = createRoute({ getParentRoute: () => personal, path: '/people', component: PeoplePage });
 

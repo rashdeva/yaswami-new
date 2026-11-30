@@ -447,7 +447,13 @@ console.log('cover ok');
 
 // Кандидаты в Находки по Запросам организаторов: отбор по ключевым словам без ИИ.
 {
-  const { pickSearchCandidates } = await import('./lead.mjs');
+  const { fetchHistory, pickSearchCandidates } = await import('./lead.mjs');
+  // История для разового поиска: только за последние дни, старые первыми; дальше границы не читаем.
+  const nowS = Date.now() / 1000;
+  let read = 0;
+  const fake = { connected: true, async *iterMessages() { for (const date of [nowS - 3600, nowS - 86400, nowS - 20 * 86400, nowS - 30 * 86400]) { read++; yield { id: read, date }; } } };
+  assert.deepEqual((await fetchHistory(fake, 'danang_chat', 14)).map((m) => m.id), [2, 1]);
+  assert.equal(read, 3, 'на первом старом сообщении остановились');
   const now = 1_800_000_000_000;
   const at = (minutesAgo) => now / 1000 - minutesAgo * 60;
   const user = { className: 'User', id: 42n, firstName: 'Лена', username: 'lena', bot: false };

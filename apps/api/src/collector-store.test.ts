@@ -224,6 +224,15 @@ test('сборщик: Запросы организаторов и Находк�
   await store.saveSearchMatch(match);
   await store.saveSearchMatch(match);
   assert.deepEqual((await sql`select author_id::int, author_name, author_username, text from host_search_matches`).map((r) => ({ ...r })), [{ author_id: 42, author_name: 'Лена', author_username: null, text: 'Нужен массаж' }]);
+
+  // Разовый поиск: в постоянные не попадает; сборщик берёт его один раз и отмечает сделанным.
+  const [once] = await sql`insert into host_searches (host_id, query, status) values (${host!.id}, 'хотят петь', 'queued') returning id`;
+  assert.deepEqual((await store.activeSearches()).map((s: any) => s.id), [search!.id]);
+  assert.deepEqual((await store.queuedSearches()).map((s: any) => [s.id, s.query, s.keywords, s.host_telegram_id, s.city_id]), [[once!.id, 'хотят петь', null, 601, 'danang']]);
+  await store.saveSearchMatch({ ...match, search_id: once!.id, message_id: 2, photo_url: 'https://media.test/people/42-ab.jpg' });
+  assert.equal((await sql`select author_photo_url from host_search_matches where search_id = ${once!.id}`)[0]!.author_photo_url, 'https://media.test/people/42-ab.jpg');
+  await store.searchDone(once!.id);
+  assert.deepEqual([(await store.queuedSearches()).length, (await sql`select status from host_searches where id = ${once!.id}`)[0]!.status], [0, 'done']);
 });
 
 test('сборщик: темы из базы, кандидаты из меток, новая тема переводит события без темы', async () => {

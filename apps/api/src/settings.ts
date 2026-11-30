@@ -15,6 +15,8 @@ export const settings = {
   teamBotToken: process.env.TEAM_BOT_TOKEN ?? '',
   /** Возможности, открытые всем без личного включения (имена из Feature в core), через запятую. */
   featuresOn: (process.env.FEATURES_ON ?? '').split(',').map((f) => f.trim()).filter(Boolean),
+  // Сколько разовых поисков людей может запустить один организатор (host_searches_run). Поднимаем, когда поймём цену.
+  hostSearchRuns: Number(process.env.HOST_SEARCH_RUNS ?? 1),
   /**
    * Слать уведомления виджетом (sendWidget, Bot API 10.4). Выключено: клиенты Telegram виджеты пока не показывают, и карточка
    * уходит обычным сообщением с кнопками. Включить — BOT_WIDGETS=1.

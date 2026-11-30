@@ -458,11 +458,18 @@ export function createStore(url) {
       select s.id, s.query, s.keywords, h.telegram_id::float8 as host_telegram_id
       from host_searches s join hosts h on h.id = s.host_id
       where s.status = 'active' and h.user_id is not null`,
+    /** Разовые поиски людей, которые ждут прохода по истории чатов: что ищут, слова, кто организатор и его город. */
+    queuedSearches: () => sql`
+      select s.id, s.query, s.keywords, h.telegram_id::float8 as host_telegram_id, h.city_id
+      from host_searches s join hosts h on h.id = s.host_id
+      where s.status = 'queued' and h.user_id is not null order by s.created_at`,
+    /** Разовый поиск сделан: Находки записаны, больше не ищется. */
+    searchDone: (id) => sql`update host_searches set status = 'done' where id = ${id} and status = 'queued'`,
     /** Ключевые слова Запроса — только если текст не сменился, пока ИИ думал. */
     saveSearchKeywords: (id, query, keywords) => sql`update host_searches set keywords = ${keywords} where id = ${id} and query = ${query}`,
-    /** Находка по Запросу; то же сообщение второй раз не пишется. */
-    saveSearchMatch: ({ search_id, chat, message_id, url, author, text, sent_at }) => sql`
-      insert into host_search_matches ${sql({ search_id, chat, message_id, url, author_id: author.id, author_name: author.name, author_username: author.username, text, sent_at })}
+    /** Находка по Запросу; то же сообщение второй раз не пишется. `photo_url` — аватарка автора в бакете, если скачали. */
+    saveSearchMatch: ({ search_id, chat, message_id, url, author, text, sent_at, photo_url = null }) => sql`
+      insert into host_search_matches ${sql({ search_id, chat, message_id, url, author_id: author.id, author_name: author.name, author_username: author.username, author_photo_url: photo_url, text, sent_at })}
       on conflict do nothing`,
     end: () => sql.end(),
   };

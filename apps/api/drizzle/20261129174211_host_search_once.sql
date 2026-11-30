@@ -1,0 +1,2 @@
+ALTER TABLE "host_searches" DROP CONSTRAINT "host_searches_status_check";--> statement-breakpoint
+ALTER TABLE "host_searches" ADD CONSTRAINT "host_searches_status_check" CHECK ("host_searches"."status" in ('suggested', 'active', 'paused', 'queued', 'done'));

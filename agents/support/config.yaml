@@ -24,7 +24,8 @@ mcp_servers:
       # Публичный каталог и события самого собеседника (по билету от нашего API); переписка и чужие события роли не видны.
       # hosts_list и search правила роли звали и раньше (скилл find-service), а в списке их не было — добавлены вместе с товарами.
       # topics_list и person_products_create / person_practices_create — человек сам добавляет товар или услугу (скилл my-offers).
-      include: [collected_events_list, topics_list, hosts_list, products_list, products_get, search, person_events_list, person_events_get, person_events_create, person_events_update, person_sources_add, person_products_create, person_practices_create]
+      # person_host_searches_* — организатор просит найти ему клиентов в чатах города: разовый поиск (скилл find-people).
+      include: [collected_events_list, topics_list, hosts_list, products_list, products_get, search, person_events_list, person_events_get, person_events_create, person_events_update, person_sources_add, person_products_create, person_practices_create, person_host_searches_list, person_host_searches_run, person_host_searches_matches_list]
       resources: false
       prompts: false
 

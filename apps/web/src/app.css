@@ -677,3 +677,49 @@ h2.today { color: var(--btn); }
 .hero .face, .hero .avatar.big { width: 96px; height: 96px; }
 .hero .avatar.big { font-size: 40px; }
 .hero .avatar.big svg { width: 52px; height: 52px; }
+/* Поиск людей: сцена «лента чата», поле и кнопка, люди как сообщения Telegram. */
+.people-scene { position: relative; height: 210px; margin-top: 14px; overflow: hidden; padding: 0; }
+.people-scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--mat), transparent 22%, transparent 78%, var(--mat)); }
+.people-feed { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; animation: people-flow 18s linear infinite; }
+.people-scene.searching .people-feed { animation-duration: 7s; }
+.people-msg { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; flex: none; }
+.people-msg .dot { flex: none; width: 26px; height: 26px; border-radius: 50%; }
+.people-msg .line { height: 26px; border-radius: 13px 13px 13px 4px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.people-msg.hit .line { background: color-mix(in srgb, var(--btn) 24%, transparent); }
+.people-msg .found { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; color: var(--btn-text); background: var(--btn); animation: people-found 18s var(--ease-out) infinite; }
+.people-scene.searching .people-msg .found { animation-duration: 7s; }
+.people-beam { position: absolute; left: 0; right: 0; top: 0; height: 64px; z-index: 1; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--btn) 18%, transparent) 50%, transparent); animation: people-scan 1.8s linear infinite; }
+@keyframes people-flow { to { transform: translateY(-50%); } }
+@keyframes people-scan { from { transform: translateY(-64px); } to { transform: translateY(210px); } }
+/* Галочка появляется, когда сообщение проходит середину сцены, и держится до выхода. */
+@keyframes people-found { 0%, 18% { opacity: 0; transform: scale(.9); } 24%, 100% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .people-feed, .people-beam { animation: none; }
+  .people-msg .found { animation: none; opacity: 1; }
+  .people-beam { opacity: 0; }
+}
+/* Цвета аватарок — те семь, которыми Telegram красит имена по id. */
+:is(.people-scene, .people-chat) [data-c='0'] { --who: #e17076; } :is(.people-scene, .people-chat) [data-c='1'] { --who: #f59e42; } :is(.people-scene, .people-chat) [data-c='2'] { --who: #a695e7; } :is(.people-scene, .people-chat) [data-c='3'] { --who: #7bc862; }
+:is(.people-scene, .people-chat) [data-c='4'] { --who: #6ec9cb; } :is(.people-scene, .people-chat) [data-c='5'] { --who: #65aadd; } :is(.people-scene, .people-chat) [data-c='6'] { --who: #ee7aae; }
+.people-msg .dot, span.tg-ava { background: var(--who); }
+.people-lead { margin: 14px 20px 0; color: var(--hint); text-align: center; font-size: 15px; }
+.people-ask { margin-top: 14px; padding: 14px 18px; }
+.people-ask textarea { width: 100%; border: 0; background: none; font: inherit; font-size: 21px; line-height: 1.25; font-weight: 600; color: var(--text); resize: none; padding: 0; min-height: 54px; field-sizing: content; }
+.people-ask textarea::placeholder { color: var(--hint); font-weight: 500; }
+.people-ask textarea:focus-visible { outline: 0; }
+.people-ask:focus-within { box-shadow: inset 0 1px 0 var(--shine), 0 0 0 2px var(--btn), var(--shadow); }
+.people-hints { flex-wrap: wrap; overflow-x: visible; margin-top: 12px; padding-bottom: 0; }
+.people-once { margin: 8px 0 0; text-align: center; font-size: 13px; color: var(--hint); }
+.people-say { margin: 18px 20px 0; text-align: center; }
+.people-say.left { text-align: left; }
+.people-say b { display: block; font-size: 20px; overflow-wrap: anywhere; }
+.people-say p { margin: 4px 0 0; color: var(--hint); overflow-wrap: anywhere; }
+.people-chat { display: flex; flex-direction: column; gap: 14px; margin: 14px 12px 0; }
+.tg-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.tg-row { display: flex; align-items: flex-end; gap: 8px; max-width: 100%; }
+.tg-ava { flex: none; width: 38px; height: 38px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 16px; }
+.tg-bubble { position: relative; min-width: 0; padding: 8px 12px 6px; border-radius: 18px 18px 18px 6px; background: var(--mat); border: .5px solid var(--stroke); box-shadow: inset 0 1px 0 var(--shine), var(--shadow); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); }
+.tg-bubble b { display: block; font-size: 14px; font-weight: 600; color: var(--who); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-bubble p { margin: 2px 0 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.tg-bubble time { display: block; text-align: right; margin-top: 2px; font-size: 12px; color: var(--hint); }
+.tg-reply { margin-left: 46px; border: 0; background: none; padding: 4px 12px; min-height: 32px; color: var(--btn); font-weight: 600; font-size: 15px; cursor: pointer; }
