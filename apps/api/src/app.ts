@@ -7,7 +7,7 @@ import { validator } from 'hono/validator';
 import * as z from 'zod';
 import type { AppConfig, User } from '@yaswami/core';
 import {
-  ACCOUNT_MEDIA_MAX_BYTES,
+  MEDIA_MAX_BYTES,
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
   CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
@@ -55,8 +55,8 @@ interface Options {
 
 // Самое большое тело — обложка от иллюстратора картинкой прямо в запросе (data URL, до 4 МБ в base64 ≈ 5,4 МБ).
 const BODY_MAX = 8 * 1024 * 1024;
-// Видео в переписку (ACCOUNT_MEDIA_MAX_BYTES) идёт телом запроса как есть; запас — на округление.
-const MEDIA_BODY_MAX = ACCOUNT_MEDIA_MAX_BYTES + 1024 * 1024;
+// Видео в переписку (MEDIA_MAX_BYTES) идёт телом запроса как есть; запас — на округление.
+const MEDIA_BODY_MAX = MEDIA_MAX_BYTES + 1024 * 1024;
 const MEDIA_UPLOAD = /^(\/api)?\/admin\/conversations\/[^/]+\/media$/;
 const bodyMax = bodyLimit({ maxSize: BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });
 const mediaBodyMax = bodyLimit({ maxSize: MEDIA_BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });

@@ -1,6 +1,7 @@
 import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CAPTION_MAX, mediaLabel } from '@yaswami/core';
+import { toast } from 'sonner';
+import { CAPTION_MAX, MEDIA_MAX_BYTES, mediaLabel } from '@yaswami/core';
 import type { Outgoing } from '@/api';
 import type { From } from '@/components/AccountSelect';
 import { AccountSelect, fromText } from '@/components/AccountSelect';
@@ -89,7 +90,9 @@ export function Reply({ onSend, from, className }: { onSend: (text: string, file
             onChange={(e) => {
               const picked = e.target.files?.[0];
               e.target.value = ''; // тот же файл можно выбрать снова, после «убрать»
-              if (picked) void readVideo(picked).then(setFile);
+              // Слишком большой — говорим сразу, а не после минуты загрузки.
+              if (picked && picked.size > MEDIA_MAX_BYTES) toast.error(`Видео больше ${MEDIA_MAX_BYTES / 1_000_000} МБ: Telegram столько не примет от бота. Сожмите или обрежьте его`);
+              else if (picked) void readVideo(picked).then(setFile);
             }}
           />
           <InputGroupButton type="submit" variant="default" size="icon-xs" className="ml-auto rounded-full" disabled={!ready}>

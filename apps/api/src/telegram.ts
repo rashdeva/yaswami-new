@@ -31,13 +31,24 @@ export const bot = {
   /** Имя бота и короткое имя мини-приложения: из них собирается ссылка на событие. */
   username: null as string | null,
   appName: 'app',
-  /** Вызов метода Bot API. Не бросает: недоступный Telegram — это `ok: false`. */
+  /**
+   * Вызов метода Bot API. Не бросает: недоступный Telegram — это `ok: false`. Файл в теле (Blob — наше голосовое или
+   * видео) уходит формой multipart: так бот загружает до 50 МБ; загрузка дольше, поэтому и ждём дольше.
+   */
   async call(method: string, body: object): Promise<BotResult> {
     if (!bot.token) return { ok: false, description: 'BOT_TOKEN is not set' };
     try {
-      const res = await fetch(`https://api.telegram.org/bot${bot.token}/${method}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
-      });
+      const entries = Object.entries(body).filter(([, v]) => v !== undefined);
+      const upload = entries.some(([, v]) => v instanceof Blob);
+      const form = new FormData();
+      for (const [k, v] of upload ? entries : []) {
+        // Имя файла с расширением: по нему Telegram понимает, что это ogg или mp4.
+        if (v instanceof Blob) form.append(k, v, `${k}.${v.type.split('/')[1] ?? 'bin'}`);
+        else form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      }
+      const res = await fetch(`https://api.telegram.org/bot${bot.token}/${method}`, upload
+        ? { method: 'POST', body: form, signal: AbortSignal.timeout(180_000) }
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
       return (await res.json()) as BotResult;
     } catch (e) {
       return { ok: false, description: String(e) };
