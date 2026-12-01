@@ -12,8 +12,10 @@ fallback_providers:
     base_url: https://api.x.ai/v1
 
 platform_toolsets:
-  api_server: [mcp-yaswami, skills]
-  cli: [mcp-yaswami, skills]
+  # vision — посмотреть фото, которое человек прислал боту (`vision_analyze` по ссылке из строки `[фото, ссылка: …]`):
+  # афиша события, фото для обложки. Смотрит только ссылки из переписки, которые даёт наш API (agents/support/SOUL.md).
+  api_server: [mcp-yaswami, skills, vision]
+  cli: [mcp-yaswami, skills, vision]
 
 mcp_servers:
   yaswami:

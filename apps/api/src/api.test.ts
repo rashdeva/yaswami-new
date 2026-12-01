@@ -8,7 +8,7 @@ import postgres from 'postgres';
 import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
-import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, messageWithMedia, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
 import type { Blast, BlastList, BlastRecipients, CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
@@ -52,7 +52,7 @@ const insertCollected = (rows: CollectedSeed | CollectedSeed[]) => db.insert(eve
 import sharp from 'sharp';
 import { transcriber } from './media.ts';
 import type { SupportTurn } from './support.ts';
-import { curator, host, hunter, illustrator, librarian, parseIllustration, parseSupportReply, support, verifyTicket } from './support.ts';
+import { curator, host, hunter, illustrator, issueTicket, librarian, parseIllustration, parseSupportReply, support, verifyTicket } from './support.ts';
 import { recordHostLead, recordLead, resetAlerts } from './inbox.ts';
 import { requestCuration } from './curator.ts';
 import { requestLibrarian } from './librarian.ts';
@@ -194,6 +194,108 @@ test('событие создаётся с типом билета по умол
 
   const list = (await (await call(tma(2, 'Дато'), 'GET', '/events')).json()) as { my_approval_status: string; is_host: boolean }[];
   assert.deepEqual(list.map((e) => [e.my_approval_status, e.is_host]), [['approved', false]]);
+});
+
+/** Ждать, пока условие станет верным: для того, что API делает после ответа (afterCommit). Не дождались за `ms` — падаем. */
+async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
+  for (const end = Date.now() + ms; !(await check()); await new Promise((r) => setTimeout(r, 10))) {
+    if (Date.now() > end) throw new Error('не дождались');
+  }
+}
+
+test('обложка на заказ организатора: по фото из переписки и пожеланию, перерисовать, готовую бот присылает в чат', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const draw = illustrator.ask;
+  const tasks: string[] = [];
+  // Роль отвечает, только когда тест откроет ворота: так «пока рисуется» длится сколько нужно, а не сколько повезёт.
+  let open!: () => void;
+  const gate = () => new Promise<void>((resolve) => (open = resolve));
+  let waiting = gate();
+  settings.illustratorUrl = 'http://illustrator.test';
+  illustrator.ask = async (t) => (tasks.push(t), await waiting, { cover_url: `data:image/png;base64,${png}`, video_url: null, keep: false });
+  const photo = 'https://media.test/inbox/bot/4/a.jpg';
+  const wishOf = (task: string) => JSON.parse(task.slice(task.indexOf('\n') + 1));
+  try {
+    const host = tma(4, 'Антон');
+    const viewOf = async (id: string) => (await (await call(host, 'GET', `/events/${id}`)).json()) as EventView;
+    // Новое событие с фото из переписки: роль рисует по нему, «оставить как есть» ей нельзя.
+    sent.length = 0;
+    const created = await newEvent(host, { cover: { photo_url: photo } });
+    assert.deepEqual([created.cover_pending, created.cover_error], [true, undefined]);
+    open();
+    await until(() => sent.some(([m]) => m === 'sendPhoto'));
+    assert.match(tasks[0]!, /^Организатор сам заказал обложку/);
+    assert.deepEqual([wishOf(tasks[0]!).photo_url, wishOf(tasks[0]!).wish], [photo, null]);
+    const view = await viewOf(created.event.id);
+    assert.match(view.cover_url ?? '', /\/api\/photos\//);
+    // Готовая обложка — организатору в чат, в его Telegram, а не по users.id.
+    const [, body] = sent.find(([m]) => m === 'sendPhoto')!;
+    assert.deepEqual([body.chat_id, body.photo], [4, view.cover_url]);
+    assert.match(body.caption, /Обложка для «.+» готова/);
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+
+    // Перерисовать по пожеланию: старая обложка видна, пока рисуется новая.
+    waiting = gate();
+    const redo = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: { prompt: 'саксофон в синем свете' } });
+    assert.equal(redo.status, 200);
+    const pending = (await redo.json()) as EventView;
+    assert.deepEqual([pending.cover_pending, pending.cover_url], [true, view.cover_url]);
+    // Пока рисуется, второй заказ — отказ.
+    assert.equal((await call(host, 'PATCH', `/events/${created.event.id}`, { cover: {} })).status, 409);
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    assert.equal(wishOf(tasks[1]!).wish, 'саксофон в синем свете');
+
+    // Два заказа одновременно: проходит один, второй — cover_pending.
+    waiting = gate();
+    const both = await Promise.all([1, 2].map(() => call(host, 'PATCH', `/events/${created.event.id}`, { cover: {} })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    // Не записалось событие (конец раньше начала) — место под обложку освобождается, следующий заказ проходит.
+    const broken = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: {}, end_at: '2020-01-01T00:00:00+07:00' });
+    assert.equal(broken.status, 400);
+    assert.equal((await viewOf(created.event.id)).cover_pending, false);
+
+    // Фото не из переписки — отказ: иллюстратор не должен качать что угодно по ссылке.
+    const bad = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: { photo_url: 'https://evil.test/x.jpg' } });
+    assert.deepEqual([bad.status, ((await bad.json()) as { error: string }).error], [400, 'bad_photo_url']);
+    // А при создании такой заказ событие не роняет: оно создано, причина — в cover_error, обложка рисуется по описанию.
+    const kept = await newEvent(host, { cover: { photo_url: 'https://evil.test/x.jpg' } });
+    assert.deepEqual([typeof kept.event.id, kept.cover_error, kept.cover_pending], ['string', 'bad_photo_url', true]);
+    open();
+    await until(async () => !(await viewOf(kept.event.id)).cover_pending);
+    assert.match(tasks.at(-1)!, /^Сделай только обложку/, 'без заказа — обычная обложка, организатору её не присылают');
+    // Иллюстратор выключен — событие тоже создаётся.
+    settings.illustratorUrl = '';
+    const off = await newEvent(host, { cover: { prompt: 'синий' } });
+    assert.deepEqual([off.cover_error, off.cover_pending], ['illustrator_off', false]);
+    settings.illustratorUrl = 'http://illustrator.test';
+    // Чужое событие — отказ.
+    assert.equal((await call(tma(5, 'Чужой'), 'PATCH', `/events/${created.event.id}`, { cover: {} })).status, 403);
+    // Команда обложку организатору не заказывает: в её правке поля нет — оно отбрасывается, ничего не рисуется.
+    const admins = settings.adminIds;
+    settings.adminIds = [70];
+    const byTeam = await call(tma(70, 'Админ'), 'PATCH', `/admin/events/${created.event.id}`, { cover: {} });
+    settings.adminIds = admins;
+    assert.deepEqual([byTeam.status, ((await byTeam.json()) as EventView).cover_pending], [200, false]);
+
+    // Роль поддержки заказывает обложку за собеседника тем же полем.
+    settings.supportKey = 'support-key-for-tests';
+    waiting = gate();
+    const ticket = issueTicket(await uid(4));
+    const res = await call(`Bearer ${await issueToken(db, await uid(4), { scope: 'support' })}`, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'person_events_update', arguments: { ticket, event_id: created.event.id, cover: { photo_url: photo, prompt: 'ярче' } } } });
+    const out = JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text);
+    assert.equal(out.cover_pending, true);
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    assert.equal(wishOf(tasks.at(-1)!).wish, 'ярче');
+  } finally {
+    open?.();
+    illustrator.ask = draw;
+    settings.illustratorUrl = '';
+    settings.supportKey = '';
+  }
 });
 
 test('обложка события: без своей рисует иллюстратор, картинка из ответа роли сохраняется у события', async () => {
@@ -1612,11 +1714,35 @@ test('вложения: голосовое боту и на аккаунт ле�
     assert.equal(msg.text, '');
     assert.deepEqual(msg.meta?.media, [{ type: 'voice', url: `https://media.test/${puts[0]}`, mime_type: 'audio/ogg', duration: 4, file_name: null, transcript: 'Где сегодня бачата?' }]);
 
-    // Фото без подписи — роль не зовём, просим написать словами; фото всё равно сохранено.
+    // Фото без подписи ведёт роль: в переписке у неё строка со ссылкой на фото в бакете — по ней она смотрит картинку
+    // и заказывает обложку. Следующее сообщение («сделай обложку») роль читает вместе с этим фото.
     sent.length = 0;
     await handleUpdate(db, botMessage(72, '', { text: undefined, photo: [{ file_id: 'p1', file_unique_id: 'pu1', width: 90, height: 90 }] }));
-    assert.deepEqual(sent.filter(([m]) => m === 'sendMessage').map(([, b]) => b.text), [REPLIES.photo]);
     assert.match(puts[1]!, /^inbox\/bot\/72\/.+\.jpg$/);
+    assert.equal(asked.at(-1)!.content, `[фото, ссылка: https://media.test/${puts[1]}]`);
+    assert.deepEqual(sent.filter(([m]) => m === 'sendMessage').map(([, b]) => b.text), ['В 19:00 на Ми Кхе.']);
+    await handleUpdate(db, botMessage(72, 'На основе этой фотки создай обложку'));
+    assert.deepEqual(asked.slice(-3).map((t) => t.content), [`[фото, ссылка: https://media.test/${puts[1]}]`, 'В 19:00 на Ми Кхе.', 'На основе этой фотки создай обложку']);
+    const inFeed = ((await (await call(admin, 'GET', '/admin/inbox')).json()) as InboxFeed).messages.find((m) => m.meta?.media?.[0]?.type === 'photo')!;
+    assert.equal(messageWithMedia(inFeed.text, inFeed.meta?.media), '[фото]', 'в ленте админки — без ссылки');
+    // Альбом: три фото — три сообщения с общим media_group_id, подпись у первого. Роль отвечает один раз,
+    // остальные фото ложатся в переписку.
+    sent.length = 0;
+    const calls: SupportTurn[][] = [];
+    support.ask = async (history) => (calls.push(history), { text: 'Создать событие по афише?', human: null });
+    for (const [i, caption] of ['Вот афиша', undefined, undefined].entries()) {
+      await handleUpdate(db, botMessage(72, '', { text: undefined, caption, media_group_id: 'album1', photo: [{ file_id: `a${i}`, file_unique_id: `au${i}`, width: 90, height: 90 }] }));
+    }
+    assert.equal(calls.length, 1, 'на альбом — один ответ');
+    assert.deepEqual(sent.filter(([m]) => m === 'sendMessage').map(([, b]) => b.text), ['Создать событие по афише?']);
+    assert.equal((await db.select().from(messages).where(sql`${messages.meta}->'media'->0->>'type' = 'photo'`)).length, 4, 'все фото альбома в переписке');
+    support.ask = async (history) => ((asked = history), { text: 'В 19:00 на Ми Кхе.', human: null });
+    // Файл, на который роли смотреть нечего, — заготовка, роль не зовём.
+    sent.length = 0;
+    asked = [];
+    await handleUpdate(db, botMessage(72, '', { text: undefined, document: { file_id: 'd1', file_unique_id: 'du1', mime_type: 'application/pdf', file_name: 'price.pdf' } }));
+    assert.deepEqual(sent.filter(([m]) => m === 'sendMessage').map(([, b]) => b.text), [REPLIES.photo]);
+    assert.deepEqual(asked, []);
 
     // Кружок на наш аккаунт: сборщик уже положил его в бакет, API расшифровывает по адресу.
     const [account] = await db.insert(tgAccounts).values({ label: 'Аня', phone: '+84900000009', status: 'active' }).returning();
@@ -4097,7 +4223,7 @@ test('безопасность: чужой контакт не даёт прав
   await call(tma(70, 'Админ'), 'GET', '/events');
   const rpc = async (auth: string, method: string, params?: object) => (await (await call(auth, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params })).json()) as any;
   const names = async (auth: string) => ((await rpc(auth, 'tools/list')).result.tools as { name: string }[]).map((t) => t.name).sort();
-  const role = `Bearer ${await issueToken(db, await uid(70), { scope: 'support' })}`;
+  const role = `Bearer ${await issueToken(db, await uid(4), { scope: 'support' })}`;
   assert.deepEqual(await names(role), ['collected_events_list', 'hosts_list', 'person_events_create', 'person_events_get', 'person_events_list', 'person_events_update', 'person_host_searches_list', 'person_host_searches_matches_list', 'person_host_searches_run', 'person_practices_create', 'person_products_create', 'person_sources_add', 'products_get', 'products_list', 'search', 'topics_list']);
   assert.deepEqual(await names(`Bearer ${await issueToken(db, await uid(70), { scope: 'catalog' })}`), ['collected_events_list', 'hosts_list', 'products_get', 'products_list', 'search']);
   const denied = await rpc(role, 'tools/call', { name: 'admin_users_search', arguments: {} });

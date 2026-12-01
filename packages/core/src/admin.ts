@@ -38,14 +38,16 @@ export interface AdminEventView extends EventView {
 }
 
 /** Событие от имени пользователя: `user_id` — организатор; его лимит бесплатных событий действует. */
-export const AdminEventCreateInput = EventCreateInput.extend({
+// Без `cover`: заказ обложки — просьба самого организатора, и готовую бот присылает ему. Обложку каталога команда
+// перерисовывает через admin_collected_events_redo.
+export const AdminEventCreateInput = EventCreateInput.omit({ cover: true }).extend({
   user_id: UserSchema.shape.id.describe('User id of the host (admin_users_search), not a Telegram id'),
   city_id: cityId.optional(),
 });
 export type AdminEventCreateInput = z.infer<typeof AdminEventCreateInput>;
 
 /** Правка события командой: всё, что правит организатор, и город — его организатор пока не выбирает. */
-export const AdminEventUpdateInput = EventUpdateInput.extend({ city_id: cityId.optional() });
+export const AdminEventUpdateInput = EventUpdateInput.omit({ cover: true }).extend({ city_id: cityId.optional() });
 export type AdminEventUpdateInput = z.infer<typeof AdminEventUpdateInput>;
 
 /** Гость в глазах команды — как Guest в Luma (`user_id`, `user_first_name`); `user_username` — наше. */
