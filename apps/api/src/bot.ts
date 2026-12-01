@@ -1,7 +1,7 @@
 // Сообщение боту. /start — приветствие с картинкой; всё остальное, в том числе анонсы и пересланные публикации,
 // ведёт роль поддержки (support.ts): она отвечает, ищет события и создаёт их инструментами MCP.
 import type { AddKind, User } from '@yaswami/core';
-import { collectedWhen, parseBotIntent, parseStart } from '@yaswami/core';
+import { collectedWhen, isPicture, parseBotIntent, parseStart } from '@yaswami/core';
 import type { Db } from './db/client.ts';
 import { isBannedTelegram, setBotBlocked, touchUser, upsertUser } from './auth.ts';
 import { handleFeedbackCallback, saveFeedbackComment } from './feedback.ts';
@@ -250,7 +250,9 @@ export async function handleUpdate(db: Db, update: unknown): Promise<void> {
   };
   // Диалог ведём мы сами: бот молчит.
   if (conversation.mode === 'human') return callHuman('Ответил вам');
-  if (!said) return say(REPLIES.photo);
+  // Фото без подписи тоже ведёт роль: она смотрит его по ссылке из переписки (это афиша? сделать обложку?). Заготовка — только
+  // тому, на что ей смотреть нечего: файл, стикер, вложение сверх дневного лимита.
+  if (!said && !media?.some(isPicture)) return say(REPLIES.photo);
   // Всё остальное ведёт роль поддержки. Её нет, она недоступна — отвечаем, что вернёмся, и диалог ждёт нас.
   const allowed = !settings.supportUserIds.length || settings.supportUserIds.includes(m.from.id);
   if (!settings.supportUrl || !allowed) return say(REPLIES.unavailable);

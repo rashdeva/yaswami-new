@@ -138,13 +138,19 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
 export const mediaLabel = (m: Pick<MessageMedia, 'type' | 'duration' | 'file_name'>): string =>
   [MEDIA_WORDS[m.type], m.duration ? clock(m.duration) : m.type === 'document' ? m.file_name : null].filter(Boolean).join(' ');
 
+/** Картинка, на которую роль может посмотреть: фото или файл-изображение, сохранённые в бакет. */
+export const isPicture = (m: Pick<MessageMedia, 'type' | 'mime_type' | 'url'>): boolean =>
+  !!m.url && (m.type === 'photo' || (m.type === 'document' && !!m.mime_type?.startsWith('image/')));
+
 /**
  * Сообщение словами для роли Hermes и для ленты: текст и под ним каждое вложение с расшифровкой.
- * Роли получают переписку текстом — голосовое без расшифровки для них пустое место.
+ * Роли получают переписку текстом — голосовое без расшифровки для них пустое место. С `links` у картинки ещё и
+ * её адрес в бакете: по нему роль поддержки смотрит фото (`vision_analyze`) и заказывает по нему обложку. Ленте админки
+ * адрес не нужен — она показывает саму картинку.
  */
-export function messageWithMedia(text: string, media: MessageMedia[] | undefined): string {
+export function messageWithMedia(text: string, media: MessageMedia[] | undefined, links = false): string {
   if (!media?.length) return text;
-  const lines = media.map((m) => `[${mediaLabel(m)}${m.transcript ? `, расшифровка: ${m.transcript}` : m.type === 'photo' || m.type === 'document' ? '' : ', расшифровки нет'}]`);
+  const lines = media.map((m) => `[${mediaLabel(m)}${m.transcript ? `, расшифровка: ${m.transcript}` : m.type === 'photo' || m.type === 'document' ? '' : ', расшифровки нет'}${links && isPicture(m) ? `, ссылка: ${m.url}` : ''}]`);
   return [text, ...lines].filter(Boolean).join('\n');
 }
 

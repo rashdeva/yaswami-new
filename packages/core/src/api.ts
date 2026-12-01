@@ -32,6 +32,17 @@ const eventFields = EventSchema.pick({
 
 const ticketTypeFields = TicketTypeSchema.omit({ id: true, event_id: true });
 
+/**
+ * Заказ обложки иллюстратору (в Luma такого нет: там `cover_url` у events/update — готовая картинка). Обложку рисует
+ * роль illustrator за минуту-другую; готовую бот присылает организатору в Telegram. Без полей — по описанию события.
+ */
+export const EventCoverInput = z.object({
+  photo_url: z.url().max(2000).optional().describe('A photo the person sent in this conversation: the link from its line `[фото, ссылка: …]`. The cover is drawn from it (people, place, poster) with all text removed. Only links from the conversation work'),
+  prompt: z.string().trim().min(1).max(500).optional().describe("The person's own wish for the cover in their words: what to show, mood, colour"),
+});
+export type EventCoverInput = z.infer<typeof EventCoverInput>;
+const cover = EventCoverInput.describe('Order a new cover from the illustrator, from a photo and/or a wish; omit both fields to draw from the description. The event gets cover_pending: true, the bot sends the cover to the host when it is ready (1–3 minutes). Errors: bad_photo_url (not a photo from the conversation), cover_pending (one is being drawn already), cover_limit (too many today), illustrator_off');
+
 export const EventCreateInput = eventFields
   .partial({
     description: true, end_at: true, geo_address_json: true, meeting_url: true, max_capacity: true, allow_plus_one: true,
@@ -41,10 +52,12 @@ export const EventCreateInput = eventFields
     status: z.enum(['draft', 'published']).optional(),
     // Типы билетов сразу при создании (порядок = position). Без них — один «Стандартный» без цены.
     ticket_types: z.array(ticketTypeFields.partial()).max(10).optional(),
+    // Без него обложку всё равно рисуют по описанию (requestEventCover), но готовую организатору не присылают.
+    cover: cover.optional(),
   });
 export type EventCreateInput = z.infer<typeof EventCreateInput>;
 
-export const EventUpdateInput = eventFields.extend({ status: EventSchema.shape.status }).partial();
+export const EventUpdateInput = eventFields.extend({ status: EventSchema.shape.status, cover }).partial();
 export type EventUpdateInput = z.infer<typeof EventUpdateInput>;
 
 export const TicketTypeCreateInput = ticketTypeFields.partial().required({ name: true });
