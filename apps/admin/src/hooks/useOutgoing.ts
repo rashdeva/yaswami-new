@@ -90,7 +90,11 @@ export interface Attachment {
  * `retry` загружает заново после ошибки. `media` — обещание загрузки: его ждёт отправка, поэтому «Отправить» можно
  * нажать, не дожидаясь конца. Сменился диалог — вложение выбрасываем: файл загружен в папку прежнего собеседника.
  */
-export function useAttachment(conversation: string) {
+export const useAttachment = (conversation: string) =>
+  useUpload((file, onProgress, signal) => api.inboxMediaUpload(conversation, file, onProgress, signal), conversation);
+
+/** Загрузка файла в бакет: куда — решает `upload`; сменился `reset` — вложение выбрасываем. Ей же пользуется рассылка. */
+export function useUpload(upload: (file: Outgoing, onProgress: (share: number) => void, signal: AbortSignal) => Promise<OutgoingMedia>, reset: string) {
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const job = useRef<{ media: Promise<OutgoingMedia>; abort: AbortController } | null>(null);
 
@@ -99,7 +103,7 @@ export function useAttachment(conversation: string) {
     const abort = new AbortController();
     setAttachment({ file, status: 'uploading', progress: 0 });
     const mine = (update: (a: Attachment) => Attachment) => setAttachment((a) => (a && a.file === file && !abort.signal.aborted ? update(a) : a));
-    const media = api.inboxMediaUpload(conversation, file, (progress) => mine((a) => ({ ...a, progress })), abort.signal);
+    const media = upload(file, (progress) => mine((a) => ({ ...a, progress })), abort.signal);
     media.then(
       () => mine((a) => ({ ...a, status: 'done', progress: 1 })),
       (e: unknown) => mine((a) => ({ ...a, status: 'failed', error: e instanceof Error ? e.message : String(e) })),
@@ -114,7 +118,7 @@ export function useAttachment(conversation: string) {
   };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => remove, [conversation]);
+  useEffect(() => remove, [reset]);
 
   return {
     attachment,

@@ -45,6 +45,7 @@ export const ACTIONS: Record<string, string> = {
   admin_drafts_update: 'Исправлен черновик',
   admin_drafts_reject: 'Отклонён черновик',
   admin_actions_undo: 'Отмена действия',
+  admin_blasts_create: 'Отправлена рассылка',
 };
 
 /** Подпись действия; неизвестное без `admin_` — действие от имени пользователя (`as_user_id` в MCP). */
@@ -64,13 +65,14 @@ export const ENTITIES: Record<AdminEntity, string> = {
   topic: 'Тема',
   shelf: 'Полка витрины',
   product: 'Товар',
+  blast: 'Рассылка',
 };
 
 /** Куда ведёт сущность в админке; null — своей карточки нет (сообщение, контакт). Товар — на свою вкладку «Каталога», все статусы. */
 export type EntityLink =
   | { to: '/events/$id' | '/catalog/$id' | '/hosts/$id' | '/users/$id'; params: { id: string } }
   | { to: '/'; search: { c: string } }
-  | { to: '/accounts' | '/sources' | '/cities' | '/topics' | '/showcase' }
+  | { to: '/accounts' | '/sources' | '/cities' | '/topics' | '/showcase' | '/blasts' }
   | { to: '/catalog'; search: { kind: 'products'; status: 'all' } }
   | null;
 
@@ -86,6 +88,7 @@ export function entityLink(entity: AdminEntity, id: string): EntityLink {
     case 'city': return { to: '/cities' };
     case 'topic': return { to: '/topics' };
     case 'shelf': return { to: '/showcase' };
+    case 'blast': return { to: '/blasts' };
     case 'product': return { to: '/catalog', search: { kind: 'products', status: 'all' } };
     default: return null;
   }

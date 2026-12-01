@@ -10,11 +10,11 @@ import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
 import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
-import type { CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
+import type { Blast, BlastList, BlastRecipients, CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { createDb } from './db/client.ts';
-import { adminActions, collectorCursors, contacts, conversations, guests, hostSearches, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
+import { adminActions, blasts, collectorCursors, contacts, conversations, guests, hostSearches, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
 import { afterCommit, audited } from './audit.ts';
 import { AppError, updateEvent } from './services.ts';
 import { notify } from './notifications.ts';
@@ -308,7 +308,8 @@ test('MCP: список инструментов, создание событи�
 
   const created = await rpc('tools/call', {
     name: 'events_create',
-    arguments: { kind: 'c', name: 'Кофе', start_at: '2026-12-01T10:00:00+04:00', timezone: 'Asia/Tbilisi', max_capacity: 1 },
+    // Дата — далеко впереди: прошедшее событие с гостем попало бы в запрос отзывов (тест «отзывы») в день после него.
+    arguments: { kind: 'c', name: 'Кофе', start_at: '2030-12-01T10:00:00+04:00', timezone: 'Asia/Tbilisi', max_capacity: 1 },
   });
   const view = JSON.parse(created.content[0].text) as EventView;
   assert.equal(view.is_host, true);
@@ -1704,6 +1705,99 @@ test('ответ файлом: голосовое уходит голосовы�
   }
 });
 
+/** Рассылка уходит в фоне (afterCommit): ждём, пока все рассылки дойдут до конца. */
+async function blastsIdle(): Promise<void> {
+  for (let i = 0; i < 300; i++) {
+    if (!(await db.select({ id: blasts.id }).from(blasts).where(eq(blasts.status, 'scheduled'))).length) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('рассылка не закончилась');
+}
+
+test('рассылка: ролик мастерам и организаторам — только подтверждённое число, видео грузится в Telegram один раз', async () => {
+  settings.adminIds = [70];
+  const admin = tma(70, 'Админ');
+  const realCall = bot.call;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => (String(input).startsWith('https://media.test/') ? new Response(Buffer.from('mp4')) : realFetch(input));
+  // 9654 заблокировал бота: Telegram откажет. Видео в ответе — с file_id, по нему уходит остальным.
+  bot.call = async (method, body: any) => {
+    sent.push([method, body]);
+    if (body.chat_id === 9654) return { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+    return { ok: true, result: { message_id: ++lastMessageId, ...(method === 'sendVideo' ? { video: { file_id: 'vid-1' } } : {}) } };
+  };
+  setBucket({ put: async (key) => `https://media.test/${key}` });
+  const count = async () => ((await (await call(admin, 'GET', '/admin/blasts/recipients?recipient_group=hosts')).json()) as BlastRecipients).recipient_count;
+  try {
+    assert.equal((await call(tma(9650, 'Гость'), 'GET', '/admin/blasts/recipients?recipient_group=hosts')).status, 403);
+    const before = await count();
+    // Организатор — свои события; мастер — профиль Host, связанный с ним; гость — ни того ни другого.
+    await newEvent(tma(9651, 'Оля'));
+    await call(tma(9652, 'Марат'), 'GET', '/me');
+    await db.insert(hosts).values({ telegram_id: 9652, username: 'marat_massage', name: 'Марат', user_id: await uid(9652) });
+    await call(tma(9653, 'Гость'), 'GET', '/me');
+    await call(tma(9654, 'Ушёл'), 'GET', '/me');
+    await db.insert(hosts).values({ telegram_id: 9654, username: 'gone_master', name: 'Ушёл', user_id: await uid(9654) });
+    // Забаненный организатор в группу не входит.
+    await newEvent(tma(9655, 'Бан'));
+    await db.update(users).set({ banned_at: new Date() }).where(eq(users.id, await uid(9655)));
+    const total = await count();
+    assert.equal(total, before + 3);
+
+    // Видео — в бакет, в папку рассылок; ответ загрузки — вложение для рассылки.
+    const up = await app.request('/admin/blasts/media?type=video&duration=37&width=1080&height=1920&file_name=promo.mp4', {
+      method: 'POST', headers: { authorization: admin, 'content-type': 'video/mp4' }, body: new Uint8Array(Buffer.from('mp4')),
+    });
+    assert.equal(up.status, 200);
+    const video = (await up.json()) as OutgoingMedia;
+    assert.match(video.url, /^https:\/\/media\.test\/blasts\/[0-9a-f-]{36}\.mp4$/);
+
+    // Число не то, что в группе сейчас, чужой адрес видео, длинная подпись, идущая рассылка — ничего не уходит.
+    const input = { recipient_group: 'hosts', text: 'Что мы делаем для мастеров — 37 секунд', media: [video] };
+    sent.length = 0;
+    assert.deepEqual(await (await call(admin, 'POST', '/admin/blasts', { ...input, recipient_count: total + 1 })).json(), { error: 'recipient_count_changed' });
+    assert.deepEqual(await (await call(admin, 'POST', '/admin/blasts', { ...input, media: [{ ...video, url: 'https://evil.example/x.mp4' }], recipient_count: total })).json(), { error: 'bad_media_url' });
+    assert.equal((await call(admin, 'POST', '/admin/blasts', { ...input, text: 'а'.repeat(1025), recipient_count: total })).status, 400);
+    const [running] = await db.insert(blasts).values({ recipient_group: 'hosts', text: 'Другая', recipient_count: 1, sender_id: await uid(70) }).returning();
+    assert.deepEqual(await (await call(admin, 'POST', '/admin/blasts', { ...input, recipient_count: total })).json(), { error: 'blast_in_progress' });
+    await db.delete(blasts).where(eq(blasts.id, running!.id));
+    assert.equal(sent.length, 0, 'в Telegram ничего не ушло');
+
+    const res = await call(admin, 'POST', '/admin/blasts', { ...input, recipient_count: total });
+    assert.equal(res.status, 201);
+    const blast = (await res.json()) as Blast;
+    assert.deepEqual([blast.recipient_group, blast.recipient_count, blast.media?.url], ['hosts', total, video.url]);
+    await blastsIdle();
+
+    // Ушло каждому из группы, видео с подписью и кнопкой приложения; гостю и забаненному — нет.
+    const videos = sent.filter(([m]) => m === 'sendVideo').map(([, b]) => b);
+    const to = videos.map((b) => b.chat_id);
+    assert.equal(videos.length, total);
+    assert.ok([9651, 9652, 9654].every((id) => to.includes(id)) && !to.includes(9653) && !to.includes(9655), String(to));
+    assert.ok(videos.every((b) => b.caption === input.text && b.supports_streaming && b.reply_markup.inline_keyboard[0][0].text === 'Открыть «Я с вами»'));
+    // Файл грузится, пока Telegram его не примет; дальше — тот же ролик по file_id.
+    const first = videos.findIndex((b) => b.chat_id !== 9654);
+    assert.ok(videos[first]!.video instanceof Blob);
+    assert.ok(videos.slice(first + 1).every((b) => b.video === 'vid-1'));
+
+    // Итог — в списке рассылок; заблокировавший бота отмечен и в следующую группу не войдёт.
+    const list = (await (await call(admin, 'GET', '/admin/blasts')).json()) as BlastList;
+    const done = list.entries.find((b) => b.id === blast.id)!;
+    assert.deepEqual([done.status, done.sent_count, done.failed_count, !!done.sent_at], ['sent', total - 1, 1, true]);
+    assert.equal(await count(), total - 1);
+    // Каждое сообщение — в переписке человека, с видео: ответ на рассылку придёт туда же.
+    const logged = await db.select().from(messages).where(eq(messages.text, input.text));
+    assert.equal(logged.filter((m) => m.status === 'sent' && m.meta?.media?.[0]?.url === video.url).length, total - 1);
+    // Журнал: кто отправил, не отменяется.
+    const row = (await lastAction())!;
+    assert.deepEqual([row.action, row.entity, row.entity_id, row.undoable], ['admin_blasts_create', 'blast', blast.id, false]);
+  } finally {
+    bot.call = realCall;
+    globalThis.fetch = realFetch;
+    setBucket(null);
+  }
+});
+
 test('скрытие: диалог пропадает из списка до следующего сообщения человека, скрытие отменяется', async () => {
   await db.execute(sql`truncate conversations cascade`);
   settings.adminIds = [70];
@@ -2984,6 +3078,9 @@ const ADMIN_PAIRS: Record<string, string> = {
   admin_actions_list: 'GET /admin/actions',
   admin_actions_get: 'GET /admin/actions/:id',
   admin_actions_undo: 'POST /admin/actions/:id/undo',
+  admin_blasts_recipients: 'GET /admin/blasts/recipients',
+  admin_blasts_list: 'GET /admin/blasts',
+  admin_blasts_create: 'POST /admin/blasts',
 };
 
 // Правило «операция = сервис + REST + MCP» (docs/agents/api.md). Добавил инструмент или маршрут — допиши строку сюда:
@@ -3572,7 +3669,7 @@ test('парность: у каждого инструмента MCP есть м
     'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /internal/host-search-done', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
-    'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media',
+    'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media', 'POST /admin/blasts/media',
   ];
 
   settings.adminIds = [70];
@@ -3700,6 +3797,13 @@ const CASES: Record<string, (w: World) => Case | Promise<Case>> = {
   admin_drafts_send: (w) => ({ args: { message_id: w.draftId }, params: { id: w.draftId }, body: {}, entity_id: w.draftId }),
   admin_drafts_update: (w) => ({ args: { message_id: w.draftId, text: 'Добрый день' }, params: { id: w.draftId }, body: { text: 'Добрый день' }, entity_id: w.draftId }),
   admin_drafts_reject: (w) => ({ args: { message_id: w.draftId }, params: { id: w.draftId }, entity_id: w.draftId }),
+  // Рассылка уходит в фоне: следующая не начнётся, пока не ушла прошлая. Число — то, что в группе сейчас (мир добавил организатора).
+  admin_blasts_create: async () => {
+    await blastsIdle();
+    const { recipient_count } = (await (await call(tma(ADMIN, 'Админ'), 'GET', '/admin/blasts/recipients?recipient_group=hosts')).json()) as BlastRecipients;
+    const input = { recipient_group: 'hosts', text: 'Привет, мастера', recipient_count };
+    return { args: input, body: input, entity_id: (r) => r.id };
+  },
   admin_actions_undo: async (w) => {
     assert.equal((await call(tma(ADMIN, 'Админ'), 'PATCH', `/admin/events/${w.eventId}`, { name: 'Для отмены' })).status, 200);
     const { id } = (await lastAction())!;
@@ -3720,7 +3824,7 @@ test('журнал: каждое изменяющее действие кома�
   const tools = ((await listed.json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }).result.tools;
   assert.deepEqual(Object.keys(CASES).sort(), tools.filter((t) => t.name.startsWith('admin_') && !t.annotations.readOnlyHint).map((t) => t.name).sort());
   const restWrites = [...new Set(app.routes.filter((r) => r.path.startsWith('/admin') && r.method !== 'GET' && r.method !== 'ALL').map((r) => `${r.method} ${r.path}`))];
-  assert.deepEqual(restWrites.sort(), [...Object.keys(CASES).map((t) => ADMIN_PAIRS[t]!), 'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media'].sort());
+  assert.deepEqual(restWrites.sort(), [...Object.keys(CASES).map((t) => ADMIN_PAIRS[t]!), 'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media', 'POST /admin/blasts/media'].sort());
 
   for (const [name, make] of Object.entries(CASES)) {
     const viaMcp = await make(await world());

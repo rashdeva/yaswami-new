@@ -143,7 +143,11 @@ const inExt = (mime: string) => (/webm/.test(mime) ? 'webm' : /ogg/.test(mime) ?
  * без перекодирования: видео Telegram показывает только из mp4. Сообщение не создаётся: файл без отправки так и
  * останется в бакете (ponytail: хвосты дёшевы, чистить по ключам `inbox/`, которых нет в messages, если станут заметны).
  */
-export async function uploadOutgoingMedia(conversation: Conversation, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> {
+export const uploadOutgoingMedia = (conversation: Conversation, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> =>
+  uploadMedia((ext) => inboxMediaKey(conversation.channel, conversation.peer_id, randomUUID(), ext), input, data, mime);
+
+/** То же для файла, который ещё не принадлежит диалогу (видео рассылки): `key` — ключ в бакете по расширению файла. */
+export async function uploadMedia(key: (ext: string) => string, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> {
   const b = bucket();
   if (!b) throw new AppError('media_unavailable', 503);
   if (!data.length) throw new AppError('empty_file', 400);
@@ -166,7 +170,7 @@ export async function uploadOutgoingMedia(conversation: Conversation, input: Med
     }
   }
   const ext = mediaExt(type, input.type);
-  const url = await b.put(inboxMediaKey(conversation.channel, conversation.peer_id, randomUUID(), ext), file, type);
+  const url = await b.put(key(ext), file, type);
   return {
     type: input.type, url, mime_type: type, duration: input.duration ? Math.round(input.duration) : null,
     file_name: input.file_name?.replace(/\.[a-z0-9]+$/i, `.${ext}`) ?? null, width: input.width ?? null, height: input.height ?? null,

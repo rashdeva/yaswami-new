@@ -4,6 +4,7 @@ import type { AdminCollectedEvent, EventView, Practice } from './api.ts';
 import { cityId, dateTime, EventCreateInput, EventUpdateInput, PRACTICE_FORMATS, PRACTICE_STATUSES, SERVICE_CATEGORY_SLUGS, timeZone } from './api.ts';
 import type { Event, Guest, User } from './schema.ts';
 import { City, Feature, RsvpStatus, User as UserSchema } from './schema.ts';
+import { CAPTION_MAX, OutgoingMedia } from './inbox.ts';
 import type { TopicItem } from './topics.ts';
 import { DIRECTIONS, DIRECTION_SLUGS, OTHER_TOPIC, isTopic } from './topics.ts';
 
@@ -322,7 +323,7 @@ export type AdminContactListInput = z.infer<typeof AdminContactListInput>;
 // --- Журнал действий команды (в Luma такого нет; ADR-0004)
 
 /** Чего касается действие. `entity_id` — id в API: у собранного события — его адрес, у пользователя — его id (не Telegram id). */
-export const ADMIN_ENTITIES = ['event', 'collected_event', 'host', 'user', 'account', 'conversation', 'message', 'contact', 'source', 'city', 'topic', 'shelf', 'product'] as const;
+export const ADMIN_ENTITIES = ['event', 'collected_event', 'host', 'user', 'account', 'conversation', 'message', 'contact', 'source', 'city', 'topic', 'shelf', 'product', 'blast'] as const;
 export type AdminEntity = (typeof ADMIN_ENTITIES)[number];
 
 /**
@@ -433,3 +434,55 @@ export interface TopicCandidate {
   hosts_count: number; // сколько разных контактов для записи: один организатор с расписанием — ещё не тема
   examples: string[]; // названия событий — текст посторонних людей
 }
+
+// --- Рассылки
+
+/**
+ * Рассылка (Blast, CONTEXT.md): сообщение бота сразу группе пользователей. Имя и поля — как у Blast в Luma (`recipient_count`,
+ * `status`, `sent_at`), но там это письмо гостям одного события, а у нас — сообщение в Telegram группе пользователей
+ * сервиса; группы (`recipient_group`) — наши. `hosts` — мастера и организаторы: у человека есть профиль Host или свои
+ * события. Кто заблокировал бота, забанен или без Telegram, в группу не входит.
+ */
+export const BLAST_RECIPIENT_GROUPS = ['hosts'] as const;
+export type BlastRecipientGroup = (typeof BLAST_RECIPIENT_GROUPS)[number];
+const recipient_group = z.enum(BLAST_RECIPIENT_GROUPS).describe('Who gets it. hosts — makers and organizers: people with an organizer profile or their own events');
+/** Как в Luma: `scheduled`, пока рассылка уходит, потом `sent`. Отложенной отправки у нас нет. */
+export const BLAST_STATUSES = ['scheduled', 'sent'] as const;
+
+export const BlastRecipientsInput = z.object({ recipient_group });
+export type BlastRecipientsInput = z.infer<typeof BlastRecipientsInput>;
+/** Сколько человек получат рассылку сейчас. В Luma такого нет: там число получателей видно только у отправленной. */
+export interface BlastRecipients { recipient_group: BlastRecipientGroup; recipient_count: number }
+
+/**
+ * Новая рассылка уходит сразу. `recipient_count` — число из `admin_blasts_recipients`, которое видела команда: если
+ * группа с тех пор изменилась, рассылка не уходит (`recipient_count_changed`) — пишем людям только то, что подтвердили.
+ * Текст — как у сообщения в переписке: с видео (`media` — ответ загрузки, `POST /admin/blasts/media`) он подпись, до 1024 знаков.
+ */
+export const BlastCreateInput = z.object({
+  recipient_group,
+  text: z.string().trim().max(4000).default('').describe('Message text; with media it is the caption, up to 1024 characters'),
+  media: z.array(OutgoingMedia).max(1).optional().describe('One video the team uploaded in the admin panel'),
+  recipient_count: z.number().int().min(1).describe('recipient_count from admin_blasts_recipients that the team confirmed'),
+}).refine((b) => b.text || b.media?.length, { message: 'text or media is required', path: ['text'] })
+  .refine((b) => !b.media?.length || b.text.length <= CAPTION_MAX, { message: `caption is longer than ${CAPTION_MAX}`, path: ['text'] });
+export type BlastCreateInput = z.input<typeof BlastCreateInput>;
+
+export interface Blast {
+  id: string;
+  recipient_group: BlastRecipientGroup;
+  text: string;
+  media: OutgoingMedia | null;
+  status: (typeof BLAST_STATUSES)[number];
+  /** Сколько человек было в группе при отправке. */
+  recipient_count: number;
+  /** Сколько сообщений Telegram принял и сколько отказал (человек заблокировал бота, ошибка). В Luma — `email_open_count`. */
+  sent_count: number;
+  failed_count: number;
+  created_at: Date;
+  sent_at: Date | null;
+  /** Кто из команды отправил: users.id. */
+  sender_id: number;
+}
+/** Список — как у `events/blasts/list` в Luma: новые сверху. */
+export interface BlastList { entries: Blast[]; has_more: boolean; next_cursor: string | null }

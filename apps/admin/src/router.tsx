@@ -28,6 +28,7 @@ import type { HostKind } from '@/lib/catalog';
 import { PeopleScreen } from '@/screens/PeopleScreen';
 import { UserScreen } from '@/screens/UserScreen';
 import { UsersScreen } from '@/screens/UsersScreen';
+import { BlastsScreen } from '@/screens/BlastsScreen';
 import { CitiesScreen } from '@/screens/CitiesScreen';
 import { SourcesScreen } from '@/screens/SourcesScreen';
 import { TopicsScreen } from '@/screens/TopicsScreen';
@@ -216,6 +217,7 @@ const accounts = createRoute({ getParentRoute: () => root, path: '/accounts', co
 const sources = createRoute({ getParentRoute: () => root, path: '/sources', component: SourcesScreen });
 const topics = createRoute({ getParentRoute: () => root, path: '/topics', component: TopicsScreen });
 const cities = createRoute({ getParentRoute: () => root, path: '/cities', component: CitiesScreen });
+const blasts = createRoute({ getParentRoute: () => root, path: '/blasts', component: BlastsScreen });
 
 /** Витрина города (ADR-0009); город — в адресе (?city=), без него — город по умолчанию. */
 function ShowcasePage() {
@@ -231,7 +233,7 @@ const showcase = createRoute({
 
 // Сервер отдаёт админку по /admin (apps/api/src/main.ts), Vite — с base: '/admin/'.
 export const router = createRouter({
-  routeTree: root.addChildren([people, feed, agents, hosts, host, events, eventNew, event, catalog, catalogItem, users, user, activity, sources, topics, cities, showcase, actions, action, accounts]),
+  routeTree: root.addChildren([people, feed, agents, hosts, host, events, eventNew, event, catalog, catalogItem, users, user, activity, sources, topics, cities, showcase, actions, action, accounts, blasts]),
   basepath: '/admin',
 });
 

@@ -20,13 +20,13 @@ import { cn } from '@/lib/utils';
 export interface Sent { onSuccess: () => void; onSettled: () => void }
 
 const label = (file: Outgoing) => mediaLabel({ type: file.type, duration: file.duration ?? null, file_name: file.file_name ?? null });
-const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} МБ`;
+export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} МБ`;
 
 /**
  * Приложенное голосовое или видео: плеер, загрузка в процентах полосой под ним, ошибка с «Повторить», крестик — убрать
  * (и прервать загрузку).
  */
-function Attached({ attachment, onRemove, onRetry }: { attachment: Attachment; onRemove: () => void; onRetry: () => void }) {
+export function Attached({ attachment, onRemove, onRetry }: { attachment: Attachment; onRemove: () => void; onRetry: () => void }) {
   const { file, status, progress, error } = attachment;
   const url = useMemo(() => URL.createObjectURL(file.blob), [file.blob]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);

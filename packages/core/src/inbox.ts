@@ -115,6 +115,8 @@ export type MediaUploadInput = z.infer<typeof MediaUploadInput>;
  * поэтому имя нельзя угадать: по Telegram id и номеру сообщения чужое голосовое не найти. `id` — случайный uuid.
  */
 export const inboxMediaKey = (channel: Conversation['channel'], peerId: number, id: string, ext: string) => `inbox/${channel}/${peerId}/${id}.${ext}`;
+/** Ключ видео рассылки (Blast): своя папка, имя случайное — как у вложений переписки. */
+export const blastMediaKey = (id: string, ext: string) => `blasts/${id}.${ext}`;
 
 /** Расширение файла по типу содержимого: так файл откроется и после скачивания из бакета. */
 export function mediaExt(mime: string | null, type: MessageMediaType, fileName?: string | null): string {

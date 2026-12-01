@@ -6,7 +6,7 @@ import type { CollectedEventItem, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, AdminGuestUpdateInput, CityCreateInput, CityUpdateInput,
   CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
-  TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput,
+  TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput, BlastCreateInput, BlastRecipientsInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
@@ -559,6 +559,22 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
       title: 'Delete organizer profile', destructive: true, shape: { host_id },
       description: `Delete an organizer profile with its photos, e.g. when the person asks for it. The collector may profile them again from new announcements. ${ONLY_TEAM}`,
     }, (a) => admin.deleteHost(db, ctx, a.host_id));
+
+    // --- Рассылки (admin/blasts.ts)
+    tool('admin_blasts_recipients', {
+      title: 'Blast recipients', readOnly: true, shape: BlastRecipientsInput.shape,
+      description: 'How many people a blast to this group would reach right now: only people the bot can write to (they have Telegram, did not block the bot, are not banned). hosts — makers and organizers: people with an organizer profile or their own events. Tell this number to the team before admin_blasts_create.',
+    }, (a) => admin.listBlastRecipients(db, a));
+
+    tool('admin_blasts_list', {
+      title: 'Blasts', readOnly: true, shape: {},
+      description: 'Blasts the team sent, newest first: text, media, recipient_count, sent_count and failed_count (Telegram refused: the person blocked the bot), status scheduled while it is still going out, then sent.',
+    }, () => admin.listBlasts(db));
+
+    tool('admin_blasts_create', {
+      title: 'Send blast', shape: BlastCreateInput.shape,
+      description: `Send one Telegram message from the bot to everyone in a group at once, with a button that opens the app. Use it only when the team explicitly asked for this blast with this text and confirmed the number of people: pass recipient_count exactly as admin_blasts_recipients returned it and the team confirmed. \`media\` is one video the team uploaded in the admin panel (url in our media bucket); \`text\` is then its caption, up to 1024 characters. Goes out in the background; each message lands in that person's conversation. Cannot be undone or recalled. Logged. Errors: recipient_count_changed (the group changed since the count — ask the team again with the new number), no_recipients, blast_in_progress (another blast is still going out), bad_media_url.`,
+    }, (a) => admin.createBlast(db, ctx, a));
 
     // --- Города (admin/cities.ts)
     tool('admin_cities_list', {
