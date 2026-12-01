@@ -464,7 +464,7 @@ export interface BlastRecipients { recipient_group: BlastRecipientGroup; recipie
 export const BlastCreateInput = z.object({
   recipient_group,
   text: z.string().trim().max(4000).default('').describe('Message text; with media it is the caption, up to 1024 characters'),
-  media: z.array(OutgoingMedia).max(1).optional().describe('One video the team uploaded in the admin panel'),
+  media: z.array(OutgoingMedia).max(1).optional().describe('One photo or video the team uploaded in the admin panel'),
   recipient_count: z.number().int().min(1).describe('recipient_count from admin_blasts_recipients that the team confirmed'),
 }).refine((b) => b.text || b.media?.length, { message: 'text or media is required', path: ['text'] })
   .refine((b) => !b.media?.length || b.text.length <= CAPTION_MAX, { message: `caption is longer than ${CAPTION_MAX}`, path: ['text'] });

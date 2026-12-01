@@ -1644,7 +1644,7 @@ test('вложения: голосовое боту и на аккаунт ле�
   }
 });
 
-test('ответ файлом: голосовое уходит голосовым, видео — видео, файл только из нашего бакета', async () => {
+test('ответ файлом: голосовое уходит голосовым, видео — видео, фото — фото, файл только из нашего бакета', async () => {
   await db.execute(sql`truncate conversations, tg_accounts cascade`);
   settings.adminIds = [70];
   const admin = tma(70, 'Админ');
@@ -1682,6 +1682,19 @@ test('ответ файлом: голосовое уходит голосовы�
     assert.deepEqual(sent.map(([m, b]) => [m, { ...b, video: (b.video as Blob).type }]), [['sendVideo', { chat_id: 73, video: 'video/mp4', caption: 'Вот как было', duration: 12, width: 720, height: 1280, supports_streaming: true }]]);
     const thread = (await (await call(admin, 'GET', `/admin/conversations/${id}/messages`)).json()) as Message[];
     assert.deepEqual(thread.slice(-2).map((m) => [m.text, m.meta?.media?.[0]?.type, m.meta?.media?.[0]?.url]), [['', 'voice', voice.url], ['Вот как было', 'video', video.url]]);
+
+    // Фото: любая картинка (PNG-скриншот, HEIC) ложится JPEG не больше 2560 px и уходит фото, текст — подписью.
+    const png = await sharp({ create: { width: 3000, height: 1500, channels: 4, background: '#3366ff80' } }).png().toBuffer();
+    const photo = (await (await upload(id, 'type=photo&file_name=shot.png', png, 'image/png')).json()) as OutgoingMedia;
+    assert.deepEqual([puts.at(-1)!.key.endsWith('.jpg'), puts.at(-1)!.type], [true, 'image/jpeg']);
+    assert.deepEqual([photo.type, photo.mime_type, photo.width, photo.height, photo.file_name], ['photo', 'image/jpeg', 2560, 1280, 'shot.jpg']);
+    assert.equal((await upload(id, 'type=photo', Buffer.from('не картинка'), 'image/png')).status, 422);
+    assert.equal((await upload(id, 'type=photo', png, 'video/mp4')).status, 400, 'не картинка по типу — отказ');
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { text: 'Афиша', media: [photo] })).status, 204);
+    assert.deepEqual(sent.map(([m, b]) => [m, { ...b, photo: (b.photo as Blob).type }]), [['sendPhoto', { chat_id: 73, photo: 'image/jpeg', caption: 'Афиша' }]]);
+    const last = ((await (await call(admin, 'GET', `/admin/conversations/${id}/messages`)).json()) as Message[]).at(-1)!;
+    assert.deepEqual([last.text, last.meta?.media?.[0]?.type, last.meta?.media?.[0]?.url], ['Афиша', 'photo', photo.url]);
 
     // Чужой адрес, пустое сообщение и длинная подпись — отказ, в Telegram ничего не ушло.
     sent.length = 0;

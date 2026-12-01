@@ -1,4 +1,4 @@
-// Файл в ответ человеку: запись голосового с микрофона и видео с диска. Файл начинает загружаться сразу, как только
+// Файл в ответ человеку: запись голосового с микрофона, видео и фото с диска или из буфера. Файл начинает загружаться сразу, как только
 // его приложили (useAttachment), — к нажатию «Отправить» он обычно уже на сервере.
 import type { OutgoingMedia } from '@yaswami/core';
 import { useEffect, useRef, useState } from 'react';
@@ -75,6 +75,16 @@ export function readVideo(blob: File): Promise<Outgoing> {
     video.onerror = () => done({}); // формат браузеру не знаком (бывает с mov) — без размеров, сервер переложит в mp4
     video.src = url;
   });
+}
+
+/**
+ * Файл с диска или из буфера: фото (сервер переложит его в JPEG) или видео; null — такой файл не отправляем.
+ * mov из Finder иногда приходит без типа — узнаём его по расширению.
+ */
+export function readPicked(file: File): Promise<Outgoing> | null {
+  if (file.type.startsWith('image/')) return Promise.resolve({ type: 'photo', blob: file, file_name: file.name || 'photo' });
+  if (file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(file.name)) return readVideo(file);
+  return null;
 }
 
 /** Приложенный файл: `progress` — доля загруженного (0…1), `error` — текст ошибки загрузки. */

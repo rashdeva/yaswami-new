@@ -87,8 +87,8 @@ export const MessageMediaInput = z.object({
 });
 export type MessageMediaInput = z.infer<typeof MessageMediaInput>;
 
-/** Что команда может отправить человеку файлом: голосовое (уходит как голосовое) и видео (как видео, не файлом). */
-export const OUTGOING_MEDIA_TYPES = ['voice', 'video'] as const;
+/** Что команда может отправить человеку файлом: голосовое (уходит как голосовое), видео (как видео, не файлом) и фото. */
+export const OUTGOING_MEDIA_TYPES = ['voice', 'video', 'photo'] as const;
 /**
  * Самый большой файл, который команда отправит человеку: столько бот может загрузить в Telegram (Bot API — до 50 МБ),
  * с аккаунта — тоже, чтобы лимит был один. 50 МБ — ролик на пару минут.
@@ -328,7 +328,7 @@ const account_id = z.uuid().optional();
 export const DraftSendInput = z.object({ text: z.string().trim().min(1).max(4000).optional(), account_id });
 export type DraftSendInput = z.infer<typeof DraftSendInput>;
 
-/** Наш файл для отправки — его возвращает загрузка и принимает `admin_messages_send`: голосовое или видео в нашем бакете. */
+/** Наш файл для отправки — его возвращает загрузка и принимает `admin_messages_send`: голосовое, видео или фото в нашем бакете. */
 export const OutgoingMedia = MessageMediaInput.extend({ type: z.enum(OUTGOING_MEDIA_TYPES), url: z.url({ protocol: /^https$/ }) });
 export type OutgoingMedia = z.infer<typeof OutgoingMedia>;
 
@@ -337,7 +337,7 @@ export const CAPTION_MAX = 1024;
 
 /**
  * Сообщение человеку: текст, файл (`media` — то, что вернула загрузка, `POST /admin/conversations/:id/media`)
- * или файл с подписью. Файл — один: голосовое или видео, адрес только из нашего бакета.
+ * или файл с подписью. Файл — один: голосовое, видео или фото, адрес только из нашего бакета.
  */
 export const InboxSendInput = z.object({
   text: z.string().trim().max(4000).default(''),

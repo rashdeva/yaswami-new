@@ -15,7 +15,7 @@ import type { Db } from './db/client.ts';
 import { cities, conversations, events, guests, hosts, messages, sources, tgAccounts, users } from './db/schema.ts';
 import { windowCounter } from './limits.ts';
 import { live, USER_TYPING_MS, writing } from './live.ts';
-import { bucketFile, fromOurBucket, transcribeMedia, uploadOutgoingMedia } from './media.ts';
+import { bucketFile, fromOurBucket, mediaMime, transcribeMedia, uploadOutgoingMedia } from './media.ts';
 import { AppError, collectedSlug, sameChannel } from './services.ts';
 import { settings } from './settings.ts';
 import { host, hunter } from './support.ts';
@@ -574,7 +574,7 @@ export async function conversationById(db: Db, id: string): Promise<Conversation
 /**
  * Мы пишем человеку сами: сообщение уходит через бота, а диалог переходит к нам — бот в нём замолкает.
  * Автор — `admin:<id пользователя>` из админки или `agent`, когда пишет агент через MCP. Не отменяется: ушло в Telegram.
- * С файлом (`media`, его вернула загрузка) голосовое уходит голосовым, видео — видео, текст становится подписью.
+ * С файлом (`media`, его вернула загрузка) голосовое уходит голосовым, видео — видео, фото — фото, текст становится подписью.
  * Наше голосовое тоже расшифровываем: роли читают переписку текстом и должны знать, что мы сказали.
  */
 export const inboxSend = (db: Db, ctx: Ctx, id: string, input: InboxSendInput) =>
@@ -597,9 +597,11 @@ export const inboxSend = (db: Db, ctx: Ctx, id: string, input: InboxSendInput) =
     const caption = text ? { caption: text } : {};
     const duration = file?.duration ? { duration: Math.round(file.duration) } : {};
     // Файл боту — загрузкой, а не ссылкой: по ссылке Telegram берёт только до 20 МБ (bucketFile).
-    const blob = file && (await bucketFile(file.url, file.mime_type ?? (file.type === 'voice' ? 'audio/ogg' : 'video/mp4')));
+    const blob = file && (await bucketFile(file.url, file.mime_type ?? mediaMime(file.type)));
     const result = !file || !blob
       ? await bot.send('sendMessage', { chat_id, text }, author)
+      : file.type === 'photo'
+        ? await bot.send('sendPhoto', { chat_id, photo: blob, ...caption }, author, { media })
       : file.type === 'voice'
         ? await bot.send('sendVoice', { chat_id, voice: blob, ...caption, ...duration }, author, { media })
         // supports_streaming — видео начинает играть, не дожидаясь загрузки целиком, как снятое в самом Telegram.

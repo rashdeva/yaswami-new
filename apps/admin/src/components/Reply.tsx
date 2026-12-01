@@ -12,12 +12,23 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGro
 import { Kbd } from '@/components/ui/kbd';
 import { Hint } from '@/components/Page';
 import type { Attachment } from '@/hooks/useOutgoing';
-import { readVideo, useAttachment, useVoiceRecorder } from '@/hooks/useOutgoing';
+import { readPicked, useAttachment, useVoiceRecorder } from '@/hooks/useOutgoing';
 import { recordingTime, switchNote } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
 
 /** Что сказать об отправке: поле ответа чистится на `onSuccess`, кнопка снова доступна на `onSettled`. */
 export interface Sent { onSuccess: () => void; onSettled: () => void }
+
+/**
+ * Приложить файл с диска или из буфера: слишком большой — говорим сразу, а не после минуты загрузки; не фото и не
+ * видео — тоже. `what` — что можно приложить, для текста ошибки. Ей же пользуется рассылка.
+ */
+export function attachPicked(picked: File, attach: (file: Outgoing) => void, what = 'фото или видео') {
+  if (picked.size > MEDIA_MAX_BYTES) return void toast.error(`Файл ${megabytes(picked.size)} — больше ${megabytes(MEDIA_MAX_BYTES)}: Telegram столько не примет. Сожмите или обрежьте его`);
+  const read = readPicked(picked);
+  if (!read) return void toast.error(`Можно приложить только ${what}`);
+  void read.then(attach);
+}
 
 const label = (file: Outgoing) => mediaLabel({ type: file.type, duration: file.duration ?? null, file_name: file.file_name ?? null });
 export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} МБ`;
@@ -35,7 +46,9 @@ export function Attached({ attachment, onRemove, onRetry }: { attachment: Attach
       <div className="flex min-w-0 flex-col gap-1.5">
         {file.type === 'voice'
           ? <audio controls src={url} className="h-9 w-64 max-w-full" />
-          : <video controls src={url} className="max-h-40 max-w-full rounded-md bg-black" />}
+          : file.type === 'photo'
+            ? <img src={url} alt="Фото к сообщению" className="max-h-40 max-w-full rounded-md object-contain" />
+            : <video controls src={url} className="max-h-40 max-w-full rounded-md bg-black" />}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {status === 'failed' ? (
             <>
@@ -63,8 +76,9 @@ export function Attached({ attachment, onRemove, onRetry }: { attachment: Attach
 
 /**
  * Поле ответа человеку: Enter спрашивает подтверждение (фокус на «Отправить» — второй Enter отправит), Shift+Enter — перенос строки.
- * Микрофон записывает голосовое, скрепка прикладывает видео: файл сразу начинает загружаться, «Отправить» можно нажать
- * не дожидаясь — сообщение уйдёт, как только файл догрузится. В Telegram файл придёт голосовым или видео, текст — подписью.
+ * Микрофон записывает голосовое, скрепка прикладывает фото или видео, картинку можно вставить из буфера (Cmd+V): файл
+ * сразу начинает загружаться, «Отправить» можно нажать не дожидаясь — сообщение уйдёт, как только файл догрузится.
+ * В Telegram файл придёт голосовым, видео или фото, текст — подписью.
  * `onSend` получает текст, обещание загрузки файла и `sent`: на `onSuccess` поле очищается, при отказе текст и файл остаются.
  * `data-reply` — по нему поле находят горячие клавиши. `from` — выбор аккаунта, с которого уйдёт сообщение.
  */
@@ -95,6 +109,13 @@ export function Reply({ conversation, onSend, from, className }: {
         {attachment && <Attached attachment={attachment} onRemove={remove} onRetry={retry} />}
         <InputGroupTextarea
           data-reply rows={1} value={text} onChange={(e) => setText(e.target.value)} className="max-h-40 min-h-0"
+          onPaste={(e) => {
+            // Картинка в буфере (скриншот) — прикладываем её; текст вставляется как обычно.
+            const image = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
+            if (!image || file || sending || voice.recording) return;
+            e.preventDefault();
+            attachPicked(image, attach);
+          }}
           placeholder={file ? 'Подпись — можно без неё' : 'Ответить самому — бот в этом диалоге замолчит'}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -113,20 +134,18 @@ export function Reply({ conversation, onSend, from, className }: {
           ) : (
             <>
               <InputGroupButton size="icon-xs" onClick={() => void voice.start()} disabled={!!file || sending} aria-label="Записать голосовое" title="Записать голосовое"><MicIcon /></InputGroupButton>
-              <InputGroupButton size="icon-xs" onClick={() => picker.current?.click()} disabled={!!file || sending} aria-label="Приложить видео" title="Приложить видео"><PaperclipIcon /></InputGroupButton>
+              <InputGroupButton size="icon-xs" onClick={() => picker.current?.click()} disabled={!!file || sending} aria-label="Приложить фото или видео" title="Приложить фото или видео"><PaperclipIcon /></InputGroupButton>
               <InputGroupText className="min-w-0 truncate">
                 {waiting ? 'Отправится, как только файл загрузится' : <><Kbd>Enter</Kbd> отправить <Kbd className="ml-1">Shift+Enter</Kbd> перенос</>}
               </InputGroupText>
             </>
           )}
           <input
-            ref={picker} type="file" accept="video/*" hidden
+            ref={picker} type="file" accept="image/*,video/*" hidden
             onChange={(e) => {
               const picked = e.target.files?.[0];
               e.target.value = ''; // тот же файл можно выбрать снова, после «убрать»
-              // Слишком большой — говорим сразу, а не после минуты загрузки.
-              if (picked && picked.size > MEDIA_MAX_BYTES) toast.error(`Видео ${megabytes(picked.size)} — больше ${megabytes(MEDIA_MAX_BYTES)}: Telegram столько не примет. Сожмите или обрежьте его`);
-              else if (picked) void readVideo(picked).then(attach);
+              if (picked) attachPicked(picked, attach);
             }}
           />
           <InputGroupButton type="submit" variant="default" size="icon-xs" className="ml-auto rounded-full" disabled={!ready}>

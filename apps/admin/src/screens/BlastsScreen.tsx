@@ -1,13 +1,13 @@
 // «Рассылки»: одно сообщение бота сразу группе пользователей (Blast, CONTEXT.md) — например, ролик мастерам и организаторам
 // о том, что сервис делает за них. Уходит только подтверждённое число получателей; отправку не отменить.
 import type { BlastRecipientGroup } from '@yaswami/core';
-import { CAPTION_MAX, MEDIA_MAX_BYTES } from '@yaswami/core';
+import { CAPTION_MAX } from '@yaswami/core';
 import { PaperclipIcon, SendIcon, UserRoundCheckIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Confirm } from '@/components/Confirm';
 import { Failed, Hint, Loading, Nothing, Page, Section } from '@/components/Page';
-import { Attached, megabytes } from '@/components/Reply';
+import { Attached, attachPicked } from '@/components/Reply';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -15,13 +15,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { useBlastAttachment, useBlastRecipients, useBlasts } from '@/hooks/useBlasts';
-import { readVideo } from '@/hooks/useOutgoing';
 
 const GROUPS: Record<BlastRecipientGroup, string> = { hosts: 'Мастера и организаторы', all: 'Все пользователи', me: 'Себе (проверка)' };
 /** Группы, которые выбирают в «Кому»; «себе» — отдельной кнопкой. */
 const PICKABLE = ['hosts', 'all'] as const satisfies BlastRecipientGroup[];
 const GROUP_HINT: Record<BlastRecipientGroup, string> = { hosts: 'У человека есть профиль мастера или свои события', all: 'Все, кому бот может написать', me: 'Только вы' };
-const DESCRIPTION = 'Сообщение бота сразу группе пользователей: текст и видео, под ним кнопка «Открыть «Я с вами»». Получат только те, кому бот может написать: заблокировавших бота и забаненных в группе нет. Отправку не отменить. Каждое сообщение ложится в переписку человека — ответы придут в «Людей».';
+const DESCRIPTION = 'Сообщение бота сразу группе пользователей: текст и фото или видео, под ним кнопка «Открыть «Я с вами»». Получат только те, кому бот может написать: заблокировавших бота и забаненных в группе нет. Отправку не отменить. Каждое сообщение ложится в переписку человека — ответы придут в «Людей».';
 
 /** «3 человека», «5 человек». */
 const people = (n: number) => `${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'человека' : 'человек'}`;
@@ -43,14 +42,14 @@ function NewBlast() {
   const filled = (!!text.trim() || !!attachment) && attachment?.status !== 'failed' && !tooLong && !sending;
   const ready = filled && count > 0;
 
-  /** Отправить группе (`to`) или себе: себе — без подтверждения, текст и видео остаются, чтобы потом отправить группе. */
+  /** Отправить группе (`to`) или себе: себе — без подтверждения, текст и файл остаются, чтобы потом отправить группе. */
   const send = async (to: BlastRecipientGroup, recipient_count: number) => {
     setSending(true);
-    // Видео могло ещё грузиться: ждём загрузку, потом отправляем — число получателей то, что видела команда.
+    // Файл мог ещё грузиться: ждём загрузку, потом отправляем — число получателей то, что видела команда.
     const file = await media()?.catch(() => null);
     if (attachment && !file) {
       setSending(false);
-      return void toast.error('Видео не загрузилось: повторите загрузку');
+      return void toast.error('Файл не загрузился: повторите загрузку');
     }
     create({ recipient_group: to, text: text.trim(), media: file ? [file] : undefined, recipient_count }, {
       onSuccess: () => {
@@ -79,20 +78,19 @@ function NewBlast() {
         <Field>
           <FieldLabel htmlFor="blast-text">Текст</FieldLabel>
           <Textarea id="blast-text" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="Привет! Это «Я с вами» 👋 …" />
-          <Hint>{attachment ? `Подпись к видео: ${text.length} из ${CAPTION_MAX} знаков${tooLong ? ' — Telegram обрежет длиннее, сократите' : ''}` : `${text.length} знаков`}</Hint>
+          <Hint>{attachment ? `Подпись: ${text.length} из ${CAPTION_MAX} знаков${tooLong ? ' — Telegram обрежет длиннее, сократите' : ''}` : `${text.length} знаков`}</Hint>
         </Field>
         <Field>
-          <FieldLabel>Видео</FieldLabel>
+          <FieldLabel>Фото или видео</FieldLabel>
           {attachment
             ? <Attached attachment={attachment} onRemove={remove} onRetry={retry} />
-            : <div><Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}><PaperclipIcon />Приложить видео</Button></div>}
+            : <div><Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}><PaperclipIcon />Приложить фото или видео</Button></div>}
           <input
-            ref={picker} type="file" accept="video/*" hidden
+            ref={picker} type="file" accept="image/*,video/*" hidden
             onChange={(e) => {
               const picked = e.target.files?.[0];
               e.target.value = '';
-              if (picked && picked.size > MEDIA_MAX_BYTES) toast.error(`Видео ${megabytes(picked.size)} — больше ${megabytes(MEDIA_MAX_BYTES)}: Telegram столько не примет`);
-              else if (picked) void readVideo(picked).then(attach);
+              if (picked) attachPicked(picked, attach);
             }}
           />
         </Field>
