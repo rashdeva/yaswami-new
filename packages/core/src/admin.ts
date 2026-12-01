@@ -440,12 +440,14 @@ export interface TopicCandidate {
 /**
  * Рассылка (Blast, CONTEXT.md): сообщение бота сразу группе пользователей. Имя и поля — как у Blast в Luma (`recipient_count`,
  * `status`, `sent_at`), но там это письмо гостям одного события, а у нас — сообщение в Telegram группе пользователей
- * сервиса; группы (`recipient_group`) — наши. `hosts` — мастера и организаторы: у человека есть профиль Host или свои
- * события. Кто заблокировал бота, забанен или без Telegram, в группу не входит.
+ * сервиса; группы (`recipient_group`) — наши: `hosts` — мастера и организаторы (у человека есть профиль Host или свои
+ * события), `all` — все пользователи, `me` — только тот, кто отправляет: проверить, как сообщение выглядит в Telegram.
+ * Кто заблокировал бота, забанен или без Telegram, ни в одну группу не входит.
  */
-export const BLAST_RECIPIENT_GROUPS = ['hosts'] as const;
+export const BLAST_RECIPIENT_GROUPS = ['hosts', 'all', 'me'] as const;
 export type BlastRecipientGroup = (typeof BLAST_RECIPIENT_GROUPS)[number];
-const recipient_group = z.enum(BLAST_RECIPIENT_GROUPS).describe('Who gets it. hosts — makers and organizers: people with an organizer profile or their own events');
+const recipient_group = z.enum(BLAST_RECIPIENT_GROUPS)
+  .describe('Who gets it. hosts — makers and organizers: people with an organizer profile or their own events; all — every user; me — only you (the token owner), to check how it looks before sending to a group');
 /** Как в Luma: `scheduled`, пока рассылка уходит, потом `sent`. Отложенной отправки у нас нет. */
 export const BLAST_STATUSES = ['scheduled', 'sent'] as const;
 

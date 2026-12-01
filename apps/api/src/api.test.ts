@@ -1727,7 +1727,7 @@ test('рассылка: ролик мастерам и организатора�
     return { ok: true, result: { message_id: ++lastMessageId, ...(method === 'sendVideo' ? { video: { file_id: 'vid-1' } } : {}) } };
   };
   setBucket({ put: async (key) => `https://media.test/${key}` });
-  const count = async () => ((await (await call(admin, 'GET', '/admin/blasts/recipients?recipient_group=hosts')).json()) as BlastRecipients).recipient_count;
+  const count = async (group = 'hosts') => ((await (await call(admin, 'GET', `/admin/blasts/recipients?recipient_group=${group}`)).json()) as BlastRecipients).recipient_count;
   try {
     assert.equal((await call(tma(9650, 'Гость'), 'GET', '/admin/blasts/recipients?recipient_group=hosts')).status, 403);
     const before = await count();
@@ -1791,6 +1791,22 @@ test('рассылка: ролик мастерам и организатора�
     // Журнал: кто отправил, не отменяется.
     const row = (await lastAction())!;
     assert.deepEqual([row.action, row.entity, row.entity_id, row.undoable], ['admin_blasts_create', 'blast', blast.id, false]);
+
+    // «Себе» — только тому, кто отправляет: посмотреть, как сообщение выглядит в Telegram, до рассылки группе.
+    assert.equal(await count('me'), 1);
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', '/admin/blasts', { recipient_group: 'me', text: 'Проверка', recipient_count: 1 })).status, 201);
+    await blastsIdle();
+    assert.deepEqual(sent.map(([m, b]) => [m, b.chat_id, b.text]), [['sendMessage', 70, 'Проверка']]);
+    // Все пользователи — и гость; заблокировавший бота и забаненный — нет.
+    const everyone = await count('all');
+    assert.ok(everyone > total, `${everyone} > ${total}`);
+    sent.length = 0;
+    assert.equal((await call(admin, 'POST', '/admin/blasts', { recipient_group: 'all', text: 'Всем привет', recipient_count: everyone })).status, 201);
+    await blastsIdle();
+    const toAll = sent.map(([, b]) => b.chat_id);
+    assert.equal(toAll.length, everyone);
+    assert.ok([70, 9651, 9652, 9653].every((id) => toAll.includes(id)) && !toAll.includes(9654) && !toAll.includes(9655), String(toAll));
   } finally {
     bot.call = realCall;
     globalThis.fetch = realFetch;

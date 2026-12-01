@@ -150,7 +150,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   // Рассылки (admin/blasts.ts) — по той же причине отдельно; видео — телом запроса, как файл в переписку.
   const adminBlasts: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await admin.listBlasts(db)))
-    .get('/recipients', async (c) => c.json(await admin.listBlastRecipients(db, BlastRecipientsInput.parse(c.req.query()))))
+    .get('/recipients', async (c) => c.json(await admin.listBlastRecipients(db, c.var.actor, BlastRecipientsInput.parse(c.req.query()))))
     .post('/', json(BlastCreateInput), async (c) => c.json(await admin.createBlast(db, ctx(c), c.req.valid('json')), 201))
     .post('/media', async (c) =>
       c.json(await admin.uploadBlastMedia(MediaUploadInput.parse(c.req.query()), Buffer.from(await c.req.arrayBuffer()), c.req.header('content-type') ?? '')));

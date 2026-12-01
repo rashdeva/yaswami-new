@@ -4,7 +4,7 @@
 // в переписку человека (bot.log), как любое своё: ответ на рассылку приходит туда же.
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, exists, gt, isNull, or, sql } from 'drizzle-orm';
-import type { Blast, BlastList, BlastRecipientGroup, BlastRecipients, BlastRecipientsInput, MediaUploadInput, MessageMedia, OutgoingMedia } from '@yaswami/core';
+import type { Blast, BlastList, BlastRecipientGroup, BlastRecipients, BlastRecipientsInput, MediaUploadInput, MessageMedia, OutgoingMedia, User } from '@yaswami/core';
 import { BlastCreateInput, blastMediaKey } from '@yaswami/core';
 import type { Ctx } from '../audit.ts';
 import { afterCommit, audited } from '../audit.ts';
@@ -24,14 +24,17 @@ const PROGRESS_EVERY = 20;
 
 /**
  * Получатели группы — только те, кому бот может написать: есть Telegram (ADR-0008: chat_id — из telegramIdsOf, не users.id),
- * не заблокировал бота, не забанен. `hosts` — мастера и организаторы: свой профиль Host или свои события (events.user_id).
+ * не заблокировал бота, не забанен. `hosts` — мастера и организаторы: свой профиль Host или свои события (events.user_id);
+ * `all` — все; `me` — тот, кто отправляет (`actor`): проверка перед рассылкой группе.
  */
-async function recipientsOf(db: Db, group: BlastRecipientGroup): Promise<{ user_id: number; chat_id: number }[]> {
+async function recipientsOf(db: Db, actor: User, group: BlastRecipientGroup): Promise<{ user_id: number; chat_id: number }[]> {
   const inGroup = {
     hosts: or(
       exists(db.select({ one: sql`1` }).from(hosts).where(eq(hosts.user_id, users.id))),
       exists(db.select({ one: sql`1` }).from(events).where(eq(events.user_id, users.id))),
     ),
+    all: undefined,
+    me: eq(users.id, actor.id),
   }[group];
   const rows = await db.select({ id: users.id }).from(users).where(and(isNull(users.banned_at), isNull(users.bot_blocked_at), inGroup)).orderBy(users.id);
   const chats = await telegramIdsOf(db, rows.map((r) => r.id));
@@ -41,8 +44,8 @@ async function recipientsOf(db: Db, group: BlastRecipientGroup): Promise<{ user_
   });
 }
 
-export async function listBlastRecipients(db: Db, input: BlastRecipientsInput): Promise<BlastRecipients> {
-  return { recipient_group: input.recipient_group, recipient_count: (await recipientsOf(db, input.recipient_group)).length };
+export async function listBlastRecipients(db: Db, actor: User, input: BlastRecipientsInput): Promise<BlastRecipients> {
+  return { recipient_group: input.recipient_group, recipient_count: (await recipientsOf(db, actor, input.recipient_group)).length };
 }
 
 /** Рассылки, новые сверху. ponytail: без страниц — рассылок единицы; станет много — курсор по created_at. */
@@ -67,7 +70,7 @@ export const createBlast = (db: Db, ctx: Ctx, input: BlastCreateInput): Promise<
     const [running] = await tx.select({ id: blasts.id }).from(blasts)
       .where(and(eq(blasts.status, 'scheduled'), gt(blasts.created_at, new Date(Date.now() - STUCK_MS)))).limit(1);
     if (running) throw new AppError('blast_in_progress', 409);
-    const list = await recipientsOf(tx, recipient_group);
+    const list = await recipientsOf(tx, ctx.actor, recipient_group);
     if (!list.length) throw new AppError('no_recipients', 409);
     if (list.length !== recipient_count) throw new AppError('recipient_count_changed', 409);
     const [blast] = await tx.insert(blasts).values({ recipient_group, text, media: file ?? null, recipient_count: list.length, sender_id: ctx.actor.id }).returning();
