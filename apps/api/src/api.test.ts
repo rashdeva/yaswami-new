@@ -1683,12 +1683,16 @@ test('ответ файлом: голосовое уходит голосовы�
     const thread = (await (await call(admin, 'GET', `/admin/conversations/${id}/messages`)).json()) as Message[];
     assert.deepEqual(thread.slice(-2).map((m) => [m.text, m.meta?.media?.[0]?.type, m.meta?.media?.[0]?.url]), [['', 'voice', voice.url], ['Вот как было', 'video', video.url]]);
 
-    // Фото: любая картинка (PNG-скриншот, HEIC) ложится JPEG не больше 2560 px и уходит фото, текст — подписью.
+    // Фото: любая картинка (PNG-скриншот, WebP) ложится JPEG не больше 2560 px и уходит фото, текст — подписью.
     const png = await sharp({ create: { width: 3000, height: 1500, channels: 4, background: '#3366ff80' } }).png().toBuffer();
     const photo = (await (await upload(id, 'type=photo&file_name=shot.png', png, 'image/png')).json()) as OutgoingMedia;
     assert.deepEqual([puts.at(-1)!.key.endsWith('.jpg'), puts.at(-1)!.type], [true, 'image/jpeg']);
     assert.deepEqual([photo.type, photo.mime_type, photo.width, photo.height, photo.file_name], ['photo', 'image/jpeg', 2560, 1280, 'shot.jpg']);
     assert.equal((await upload(id, 'type=photo', Buffer.from('не картинка'), 'image/png')).status, 422);
+    // Длинный скриншот страницы: Telegram не примет фото вытянутее 20:1 — дополняем полями.
+    const tall = await sharp({ create: { width: 1000, height: 30000, channels: 3, background: '#000' } }).png().toBuffer();
+    const strip = (await (await upload(id, 'type=photo', tall, 'image/png')).json()) as OutgoingMedia;
+    assert.deepEqual([strip.width, strip.height], [128, 2560]);
     assert.equal((await upload(id, 'type=photo', png, 'video/mp4')).status, 400, 'не картинка по типу — отказ');
     sent.length = 0;
     assert.equal((await call(admin, 'POST', `/admin/conversations/${id}/messages`, { text: 'Афиша', media: [photo] })).status, 204);
@@ -1737,7 +1741,8 @@ test('рассылка: ролик мастерам и организатора�
   bot.call = async (method, body: any) => {
     sent.push([method, body]);
     if (body.chat_id === 9654) return { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' };
-    return { ok: true, result: { message_id: ++lastMessageId, ...(method === 'sendVideo' ? { video: { file_id: 'vid-1' } } : {}) } };
+    const file = method === 'sendVideo' ? { video: { file_id: 'vid-1' } } : method === 'sendPhoto' ? { photo: [{ file_id: 'small' }, { file_id: 'pic-1' }] } : {};
+    return { ok: true, result: { message_id: ++lastMessageId, ...file } };
   };
   setBucket({ put: async (key) => `https://media.test/${key}` });
   const count = async (group = 'hosts') => ((await (await call(admin, 'GET', `/admin/blasts/recipients?recipient_group=${group}`)).json()) as BlastRecipients).recipient_count;
@@ -1811,6 +1816,21 @@ test('рассылка: ролик мастерам и организатора�
     assert.equal((await call(admin, 'POST', '/admin/blasts', { recipient_group: 'me', text: 'Проверка', recipient_count: 1 })).status, 201);
     await blastsIdle();
     assert.deepEqual(sent.map(([m, b]) => [m, b.chat_id, b.text]), [['sendMessage', 70, 'Проверка']]);
+    // Фото рассылкой: уходит фото с подписью и кнопкой; грузится один раз, дальше — по file_id самого большого размера.
+    const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#fa0' } }).png().toBuffer();
+    const pic = (await (await app.request('/admin/blasts/media?type=photo', {
+      method: 'POST', headers: { authorization: admin, 'content-type': 'image/png' }, body: new Uint8Array(png),
+    })).json()) as OutgoingMedia;
+    assert.match(pic.url, /^https:\/\/media\.test\/blasts\/[0-9a-f-]{36}\.jpg$/);
+    sent.length = 0;
+    const hosts2 = await count();
+    assert.equal((await call(admin, 'POST', '/admin/blasts', { recipient_group: 'hosts', text: 'Афиша недели', media: [pic], recipient_count: hosts2 })).status, 201);
+    await blastsIdle();
+    const photos = sent.filter(([m]) => m === 'sendPhoto').map(([, b]) => b);
+    assert.equal(photos.length, hosts2);
+    assert.ok(photos.every((b) => b.caption === 'Афиша недели' && b.reply_markup.inline_keyboard[0][0].text === 'Открыть «Я с вами»'));
+    assert.ok(photos[0]!.photo instanceof Blob);
+    assert.ok(photos.slice(1).every((b) => b.photo === 'pic-1'), 'дальше — по file_id');
     // Все пользователи — и гость; заблокировавший бота и забаненный — нет.
     const everyone = await count('all');
     assert.ok(everyone > total, `${everyone} > ${total}`);

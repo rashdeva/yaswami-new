@@ -22,6 +22,29 @@ const TRANSCRIBE_MAX_SECONDS = 30 * 60;
 
 /** Длинная сторона фото, которое мы отправляем: больше Telegram всё равно не показывает. */
 const PHOTO_SIDE = 2560;
+/** Telegram не принимает фото, у которого одна сторона больше другой в 20 раз и сильнее (PHOTO_INVALID_DIMENSIONS). */
+const PHOTO_RATIO_MAX = 20;
+
+/**
+ * Картинка для отправки фото — JPEG не больше PHOTO_SIDE: PNG-скриншот уходит фото, а не файлом, и в 10 МБ Telegram
+ * укладывается. Длинный скриншот страницы дополняем белыми полями до PHOTO_RATIO_MAX — иначе Telegram откажет.
+ * HEIC сборка sharp не читает (в ней нет HEVC): его админка перекладывает в JPEG сама. null — картинку не открыть.
+ */
+async function photoJpeg(data: Buffer): Promise<{ data: Buffer; width: number; height: number } | null> {
+  try {
+    const { data: flat, info } = await sharp(data).rotate().resize({ width: PHOTO_SIDE, height: PHOTO_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' }).png().toBuffer({ resolveWithObject: true });
+    const short = Math.ceil(Math.max(info.width, info.height) / PHOTO_RATIO_MAX);
+    const padW = Math.max(0, short - info.width);
+    const padH = Math.max(0, short - info.height);
+    const out = await sharp(flat)
+      .extend({ left: Math.floor(padW / 2), right: Math.ceil(padW / 2), top: Math.floor(padH / 2), bottom: Math.ceil(padH / 2), background: '#ffffff' })
+      .jpeg({ quality: 85, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+    return { data: out.data, width: out.info.width, height: out.info.height };
+  } catch {
+    return null;
+  }
+}
 
 /** Бесплатный тариф Groq принимает файл до 25 МБ. */
 const TRANSCRIBE_MAX_BYTES = 25_000_000;
@@ -159,15 +182,12 @@ export async function uploadMedia(key: (ext: string) => string, input: MediaUplo
   let file = data;
   let type = mime.split(';')[0]!.trim().toLowerCase();
   if (input.type === 'photo') {
-    // Фото — всегда JPEG не больше PHOTO_SIDE: Telegram принимает фото до 10 МБ и сам больше 2560 не показывает,
-    // а PNG-скриншот или HEIC с телефона так уходят фото, а не файлом.
     if (!type.startsWith('image/')) throw new AppError('bad_media_type', 400);
-    const jpeg = await sharp(data).rotate().resize({ width: PHOTO_SIDE, height: PHOTO_SIDE, fit: 'inside', withoutEnlargement: true })
-      .flatten({ background: '#ffffff' }).jpeg({ quality: 85, mozjpeg: true }).toBuffer({ resolveWithObject: true }).catch(() => null);
+    const jpeg = await photoJpeg(data);
     if (!jpeg) throw new AppError('convert_failed', 422);
     file = jpeg.data;
     type = 'image/jpeg';
-    input = { ...input, width: jpeg.info.width, height: jpeg.info.height };
+    input = { ...input, width: jpeg.width, height: jpeg.height };
   } else if (input.type === 'voice') {
     if (!type.startsWith('audio/') && type !== 'video/webm') throw new AppError('bad_media_type', 400);
     if (type !== 'audio/ogg') {

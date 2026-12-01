@@ -1,8 +1,7 @@
 import { ArrowUpIcon, CheckIcon, MicIcon, PaperclipIcon, RotateCwIcon, SquareIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import type { OutgoingMedia } from '@yaswami/core';
-import { CAPTION_MAX, MEDIA_MAX_BYTES, mediaLabel } from '@yaswami/core';
+import { CAPTION_MAX, mediaLabel } from '@yaswami/core';
 import type { Outgoing } from '@/api';
 import type { From } from '@/components/AccountSelect';
 import { AccountSelect, fromText } from '@/components/AccountSelect';
@@ -12,26 +11,14 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGro
 import { Kbd } from '@/components/ui/kbd';
 import { Hint } from '@/components/Page';
 import type { Attachment } from '@/hooks/useOutgoing';
-import { readPicked, useAttachment, useVoiceRecorder } from '@/hooks/useOutgoing';
-import { recordingTime, switchNote } from '@/lib/inbox';
+import { attachPicked, pastedImage, useAttachment, useVoiceRecorder } from '@/hooks/useOutgoing';
+import { megabytes, recordingTime, switchNote } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
 
 /** Что сказать об отправке: поле ответа чистится на `onSuccess`, кнопка снова доступна на `onSettled`. */
 export interface Sent { onSuccess: () => void; onSettled: () => void }
 
-/**
- * Приложить файл с диска или из буфера: слишком большой — говорим сразу, а не после минуты загрузки; не фото и не
- * видео — тоже. `what` — что можно приложить, для текста ошибки. Ей же пользуется рассылка.
- */
-export function attachPicked(picked: File, attach: (file: Outgoing) => void, what = 'фото или видео') {
-  if (picked.size > MEDIA_MAX_BYTES) return void toast.error(`Файл ${megabytes(picked.size)} — больше ${megabytes(MEDIA_MAX_BYTES)}: Telegram столько не примет. Сожмите или обрежьте его`);
-  const read = readPicked(picked);
-  if (!read) return void toast.error(`Можно приложить только ${what}`);
-  void read.then(attach);
-}
-
 const label = (file: Outgoing) => mediaLabel({ type: file.type, duration: file.duration ?? null, file_name: file.file_name ?? null });
-export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} МБ`;
 
 /**
  * Приложенное голосовое или видео: плеер, загрузка в процентах полосой под ним, ошибка с «Повторить», крестик — убрать
@@ -111,7 +98,7 @@ export function Reply({ conversation, onSend, from, className }: {
           data-reply rows={1} value={text} onChange={(e) => setText(e.target.value)} className="max-h-40 min-h-0"
           onPaste={(e) => {
             // Картинка в буфере (скриншот) — прикладываем её; текст вставляется как обычно.
-            const image = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
+            const image = pastedImage(e.clipboardData);
             if (!image || file || sending || voice.recording) return;
             e.preventDefault();
             attachPicked(image, attach);
