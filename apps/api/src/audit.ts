@@ -9,7 +9,7 @@ import type { AdminAction, AdminActionList, AdminActionListInput, AdminEntity, U
 import type { Db } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
 import {
-  adminActions, cities, contacts, conversations, eventFeedback, events, guests, hostSearches, hosts, messages, photos, practiceFeedback, practices, practiceSignups, products, shares, shelves, sources, topics,
+  adminActions, blasts, cities, contacts, conversations, eventFeedback, events, guests, hostSearches, hosts, messages, photos, practiceFeedback, practices, practiceSignups, products, shares, shelves, sources, topics,
   ticketTypes, tgAccounts, users,
 } from './db/schema.ts';
 import { AppError } from './services.ts';
@@ -77,6 +77,8 @@ const KINDS: Record<AdminEntity, Kind> = {
   },
   account: { root: tgAccounts, key: tgAccounts.id, omit: ['session', 'login'] },
   conversation: { root: conversations, key: conversations.id },
+  // Рассылку не отменить (ушла людям); счётчики отправленного дописывает сама отправка уже после строки журнала.
+  blast: { root: blasts, key: blasts.id, omit: ['status', 'sent_count', 'failed_count', 'sent_at'] },
   message: { root: messages, key: messages.id },
   contact: { root: contacts, key: contacts.id },
   // Счётчик пустых разборов ведёт сборщик каждый проход.

@@ -3,7 +3,7 @@ import type {
   AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
   AdminEventCreateInput, AppConfig, AdminEventItem, AdminEventListInput, AdminEventUpdateInput, AdminEventView, City, CityCreateInput, CityUpdateInput, HostCreateInput, SourceCreateInput, AdminFeedback, AdminGuest, AdminGuestUpdateInput, AdminHostView, AdminOverview, AdminShelf, AdminSource, AdminTopic, CollectedEventItem, ShelfCreateInput, ShelfUpdateInput, TopicCandidate, TopicCreateInput, TopicUpdateInput,
   AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
-  InboxFeed, InboxSendInput, MediaUploadInput, Message, OutgoingMedia, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
+  Blast, BlastCreateInput, BlastList, BlastRecipientGroup, BlastRecipients, InboxFeed, InboxSendInput, MediaUploadInput, Message, OutgoingMedia, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
 } from '@yaswami/core';
 import { sseEvents } from '@yaswami/core';
 
@@ -34,6 +34,9 @@ const MESSAGES: Record<string, string> = {
   convert_failed: 'Не получилось перекодировать файл для Telegram: попробуйте другой файл',
   bad_media_type: 'Такой файл не отправить: нужно голосовое или видео',
   empty_file: 'Файл пустой',
+  recipient_count_changed: 'Получателей стало другое число, пока вы писали: проверьте число и отправьте ещё раз',
+  no_recipients: 'В этой группе пока некому отправить',
+  blast_in_progress: 'Прошлая рассылка ещё уходит: дождитесь, пока она закончится',
   source_exists: 'Этот канал уже есть в источниках',
   topic_exists: 'Тема с таким именем или slug уже есть',
   topic_not_found: 'Нет темы, из которой выделяем',
@@ -168,6 +171,14 @@ export const api = {
   draftSend: (message: string, input: DraftSendInput) => request<void>('POST', `/admin/messages/${id(message)}/send`, input),
   draftUpdate: (message: string, text: string) => request<Msg>('PATCH', `/admin/messages/${id(message)}`, { text }),
   draftReject: (message: string) => request<void>('DELETE', `/admin/messages/${id(message)}`),
+
+  // Рассылки
+  blasts: () => request<Wire<BlastList>>('GET', '/admin/blasts'),
+  blastRecipients: (recipient_group: BlastRecipientGroup) => request<BlastRecipients>('GET', `/admin/blasts/recipients${qs({ recipient_group })}`),
+  /** Видео рассылки — в бакет перед отправкой; ответ — вложение для `blastCreate`. */
+  blastMediaUpload: ({ blob, ...input }: Outgoing, onProgress?: (share: number) => void, signal?: AbortSignal) =>
+    upload<OutgoingMedia>(`/admin/blasts/media${qs(input)}`, blob, onProgress, signal),
+  blastCreate: (input: BlastCreateInput) => request<Wire<Blast>>('POST', '/admin/blasts', input),
 
   // Аккаунты Telegram
   accounts: () => request<Account[]>('GET', '/admin/accounts'),

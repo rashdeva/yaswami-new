@@ -3,8 +3,8 @@
 import { sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { Address, AdminAction, AdminEntity, City, Notification, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
-import { APPROVAL_STATUSES, CITY_LAUNCH_STATUSES, DEFAULT_CITY_ID, EVENT_KINDS, EVENT_PLATFORMS, EVENT_STATUSES, EVENT_VISIBILITIES, SHOWCASE_STATUSES,IDENTITY_PROVIDERS, JOINED_VIA, PRODUCT_CATEGORY_SLUGS, PRODUCT_STATUSES, SHARE_KINDS, SOURCE_APPROVAL_STATUSES, SOURCE_KINDS, SOURCE_SEARCH_STATUSES } from '@yaswami/core';
+import type { Address, AdminAction, AdminEntity, Blast, City, Notification, OutgoingMedia, CollectedEvent, CollectedMedia, Conversation, Event, Feature, FeedbackVia, Guest, Guide, Host, HostSearch, HostSearchMatch, JoinedVia, HostSearchStatus, HostStatus, SourceCandidate, SourceSearchStatus, Message, DirectionSlug, Practice, PracticeFormat, PracticeStatus, ServiceCategory, Product, ProductStatus, Share, Shelf, ShelfAuthor, ShelfRule, ShelfStatus, TgAccount, TicketType, TopicOrigin, User, CollectedStatus } from '@yaswami/core';
+import { APPROVAL_STATUSES, BLAST_RECIPIENT_GROUPS, BLAST_STATUSES, CITY_LAUNCH_STATUSES, DEFAULT_CITY_ID, EVENT_KINDS, EVENT_PLATFORMS, EVENT_STATUSES, EVENT_VISIBILITIES, SHOWCASE_STATUSES,IDENTITY_PROVIDERS, JOINED_VIA, PRODUCT_CATEGORY_SLUGS, PRODUCT_STATUSES, SHARE_KINDS, SOURCE_APPROVAL_STATUSES, SOURCE_KINDS, SOURCE_SEARCH_STATUSES } from '@yaswami/core';
 
 const oneOf = (column: string, values: readonly string[]) =>
   sql.raw(`${column} in (${values.map((v) => `'${v}'`).join(', ')})`);
@@ -659,6 +659,27 @@ export const practiceFeedback = pgTable(
 
 // Журнал действий команды (audit.ts, ADR-0004): каждое изменение из админки и через admin_* в MCP, со снимками
 // сущности до и после — по ним действие отменяется. Без внешних ключей: строка журнала переживает и сущность, и автора.
+// Рассылки команды (Blast, CONTEXT.md): сообщение бота сразу группе пользователей. Строка — сама рассылка и её итог;
+// каждое отправленное сообщение лежит в переписке человека (bot.log), как любое сообщение бота.
+export const blasts = pgTable(
+  'blasts',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    recipient_group: text({ enum: BLAST_RECIPIENT_GROUPS }).notNull(),
+    text: text().notNull().default(''),
+    media: jsonb().$type<OutgoingMedia>(),
+    status: text({ enum: BLAST_STATUSES }).notNull().default('scheduled'),
+    recipient_count: integer().notNull(),
+    sent_count: integer().notNull().default(0),
+    failed_count: integer().notNull().default(0),
+    created_at: at('created_at').notNull().defaultNow(),
+    sent_at: at('sent_at'),
+    // Кто из команды отправил. Без внешнего ключа, как actor_id журнала: удаление админа не стирает историю рассылок.
+    sender_id: userId('sender_id').notNull(),
+  },
+  (t) => [index('blasts_created_idx').on(t.created_at)],
+);
+
 export const adminActions = pgTable(
   'admin_actions',
   {
@@ -701,4 +722,5 @@ export const tablesMatchCore: [
   Same<typeof hostSearchMatches.$inferSelect, HostSearchMatch>,
   Same<typeof shelves.$inferSelect, Shelf>,
   Same<typeof products.$inferSelect, Product>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+  Same<typeof blasts.$inferSelect, Blast>,
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];

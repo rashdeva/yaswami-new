@@ -8,7 +8,7 @@ import * as z from 'zod';
 import type { AppConfig, User } from '@yaswami/core';
 import {
   MEDIA_MAX_BYTES,
-  AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
+  AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, BlastCreateInput, BlastRecipientsInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
   CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
 } from '@yaswami/core';
@@ -55,9 +55,9 @@ interface Options {
 
 // Самое большое тело — обложка от иллюстратора картинкой прямо в запросе (data URL, до 4 МБ в base64 ≈ 5,4 МБ).
 const BODY_MAX = 8 * 1024 * 1024;
-// Видео в переписку (MEDIA_MAX_BYTES) идёт телом запроса как есть; запас — на округление.
+// Видео в переписку и в рассылку (MEDIA_MAX_BYTES) идёт телом запроса как есть; запас — на округление.
 const MEDIA_BODY_MAX = MEDIA_MAX_BYTES + 1024 * 1024;
-const MEDIA_UPLOAD = /^(\/api)?\/admin\/conversations\/[^/]+\/media$/;
+const MEDIA_UPLOAD = /^(\/api)?\/admin\/(conversations\/[^/]+|blasts)\/media$/;
 const bodyMax = bodyLimit({ maxSize: BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });
 const mediaBodyMax = bodyLimit({ maxSize: MEDIA_BODY_MAX, onError: (c) => c.json({ error: 'too_large' }, 413) });
 
@@ -146,6 +146,14 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   const adminInboxMedia: Hono<Env> = new Hono<Env>()
     .post('/:id/media', async (c) =>
       c.json(await inboxMediaUpload(db, c.req.param('id'), MediaUploadInput.parse(c.req.query()), Buffer.from(await c.req.arrayBuffer()), c.req.header('content-type') ?? '')));
+
+  // Рассылки (admin/blasts.ts) — по той же причине отдельно; видео — телом запроса, как файл в переписку.
+  const adminBlasts: Hono<Env> = new Hono<Env>()
+    .get('/', async (c) => c.json(await admin.listBlasts(db)))
+    .get('/recipients', async (c) => c.json(await admin.listBlastRecipients(db, BlastRecipientsInput.parse(c.req.query()))))
+    .post('/', json(BlastCreateInput), async (c) => c.json(await admin.createBlast(db, ctx(c), c.req.valid('json')), 201))
+    .post('/media', async (c) =>
+      c.json(await admin.uploadBlastMedia(MediaUploadInput.parse(c.req.query()), Buffer.from(await c.req.arrayBuffer()), c.req.header('content-type') ?? '')));
 
   const open = new Hono<Env>()
     .use((c, next) => (MEDIA_UPLOAD.test(c.req.path) ? mediaBodyMax : bodyMax)(c, next))
@@ -457,6 +465,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   app.route('/admin/shelves', adminShelves);
   app.route('/admin/activity', adminActivity);
   app.route('/admin/conversations', adminInboxMedia);
+  app.route('/admin/blasts', adminBlasts);
   return app;
 }
 
