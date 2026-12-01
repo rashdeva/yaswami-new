@@ -381,7 +381,7 @@ export async function alertTeam(text: string, except: number | null = null): Pro
 /** Последние сообщения диалога в виде, который понимает роль поддержки: человек — user, всё наше — assistant. */
 export async function supportHistory(db: Db, id: string): Promise<SupportTurn[]> {
   const rows = await db.select().from(messages).where(eq(messages.conversation_id, id)).orderBy(desc(messages.created_at)).limit(20);
-  return rows.reverse().filter((m) => m.status !== 'failed' && m.status !== 'draft').map((m) => ({ role: m.direction === 'in' ? 'user' : 'assistant', content: messageWithMedia(m.text, m.meta?.media) || NO_TEXT }));
+  return rows.reverse().filter((m) => m.status !== 'failed' && m.status !== 'draft').map((m) => ({ role: m.direction === 'in' ? 'user' : 'assistant', content: messageWithMedia(m.text, m.meta?.media, true) || NO_TEXT }));
 }
 
 /** Человек из команды: его Telegram id в ADMIN_IDS. Сверяем Telegram, а не users.id (ADR-0008). */

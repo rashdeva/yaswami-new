@@ -118,6 +118,8 @@ export interface Incoming {
   origin: { userId?: number; username?: string; channel?: { id: number; username?: string; number: number } } | null;
   /** Голосовое, видео, фото или файл в сообщении; null — только текст. */
   file: BotFile | null;
+  /** Альбом: Telegram присылает каждое его фото отдельным сообщением с общим `media_group_id`. null — не альбом. */
+  mediaGroup: string | null;
 }
 
 interface TgFile { file_id: string; file_size?: number; mime_type?: string; duration?: number; file_name?: string; width?: number }
@@ -136,6 +138,7 @@ interface TgMessage {
   animation?: TgFile;
   document?: TgFile;
   photo?: TgFile[];
+  media_group_id?: string;
   reply_to_message?: { message_id: number };
   forward_origin?: {
     type: string; date: number; sender_user?: { id: number; username?: string };
@@ -166,6 +169,7 @@ export function parseIncoming(update: unknown): Incoming | null {
         }
       : null,
     file: botFile(m),
+    mediaGroup: m.media_group_id ?? null,
   };
 }
 
