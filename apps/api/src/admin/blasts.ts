@@ -11,7 +11,7 @@ import { afterCommit, audited } from '../audit.ts';
 import { telegramIdsOf } from '../auth.ts';
 import type { Db } from '../db/client.ts';
 import { blasts, events, hosts, users } from '../db/schema.ts';
-import { bucketFile, fromOurBucket, transcribeMedia, uploadMedia } from '../media.ts';
+import { bucketFile, fromOurBucket, mediaMime, transcribeMedia, uploadMedia } from '../media.ts';
 import { AppError } from '../services.ts';
 import { settings } from '../settings.ts';
 import type { BotResult } from '../telegram.ts';
@@ -80,8 +80,8 @@ export const createBlast = (db: Db, ctx: Ctx, input: BlastCreateInput): Promise<
 
 /** file_id того, что Telegram принял: следующим получателям тот же ролик уходит по нему, без новой загрузки. */
 const fileIdOf = (result: BotResult) => {
-  const message = result.result as { video?: { file_id?: string }; voice?: { file_id?: string } } | undefined;
-  return message?.video?.file_id ?? message?.voice?.file_id;
+  const message = result.result as { video?: { file_id?: string }; voice?: { file_id?: string }; photo?: { file_id?: string }[] } | undefined;
+  return message?.video?.file_id ?? message?.voice?.file_id ?? message?.photo?.at(-1)?.file_id; // у фото — размеры, последний самый большой
 };
 
 /**
@@ -99,7 +99,7 @@ async function sendBlast(db: Db, blast: Blast, chats: number[], ctx: Ctx): Promi
     db.update(blasts).set({ sent_count: sent, failed_count: failed, ...(done ? { status: 'sent' as const, sent_at: new Date() } : {}) }).where(eq(blasts.id, blast.id));
   try {
     // Файл боту — загрузкой, а не ссылкой: по ссылке Telegram берёт только до 20 МБ (bucketFile).
-    let upload: Blob | string | undefined = file ? await bucketFile(file.url, file.mime_type ?? (file.type === 'voice' ? 'audio/ogg' : 'video/mp4')) : undefined;
+    let upload: Blob | string | undefined = file ? await bucketFile(file.url, file.mime_type ?? mediaMime(file.type)) : undefined;
     // Наше голосовое и видео расшифровываем один раз: роли читают переписку текстом (как inboxSend).
     const media: MessageMedia[] | undefined = file ? await transcribeMedia([file]) : undefined;
     const caption = blast.text ? { caption: blast.text } : {};
@@ -108,6 +108,8 @@ async function sendBlast(db: Db, blast: Blast, chats: number[], ctx: Ctx): Promi
     for (const [i, chat_id] of chats.entries()) {
       const result: BotResult = !file || !upload
         ? await bot.send('sendMessage', { chat_id, text: blast.text, reply_markup }, author)
+        : file.type === 'photo'
+          ? await bot.send('sendPhoto', { chat_id, photo: upload, ...caption, reply_markup }, author, { media })
         : file.type === 'voice'
           ? await bot.send('sendVoice', { chat_id, voice: upload, ...caption, ...duration, reply_markup }, author, { media })
           : await bot.send('sendVideo', { chat_id, video: upload, ...caption, ...duration, ...size, supports_streaming: true, reply_markup }, author, { media });

@@ -95,8 +95,8 @@ export function attachmentOf(msg) {
 const OUTGOING_MAX_BYTES = 52_000_000;
 
 /**
- * Наше голосовое или видео (`meta.media`, его загрузила админка в бакет) — параметры `sendFile`: голосовое уходит
- * голосовым, видео — видео с потоковым воспроизведением, а не файлом. null — у сообщения нет файла.
+ * Наше голосовое, видео или фото (`meta.media`, его загрузила админка в бакет) — параметры `sendFile`: голосовое уходит
+ * голосовым, видео — видео с потоковым воспроизведением, а не файлом, фото — фото. null — у сообщения нет файла.
  * Качаем только из своего бакета: адрес лежит в базе, и чужой сделал бы сборщик прокси куда угодно.
  */
 export async function outgoingFile(media, { fetchFile = fetch, base = process.env.MEDIA_PUBLIC_URL } = {}) {
@@ -108,6 +108,8 @@ export async function outgoingFile(media, { fetchFile = fetch, base = process.en
   if (!res.ok) throw new Error(`файл из бакета: ${res.status}`);
   const data = Buffer.from(await res.arrayBuffer());
   if (data.length > OUTGOING_MAX_BYTES) throw new Error('файл больше лимита');
+  // Фото: имя .jpg — gramjs по расширению отправит его фото, а не файлом.
+  if (m.type === 'photo') return { file: new CustomFile('photo.jpg', data.length, '', data) };
   const duration = Math.round(m.duration ?? 0);
   const voice = m.type === 'voice';
   // Имя файла задаёт тип содержимого для Telegram (gramjs берёт его из расширения).

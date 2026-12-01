@@ -360,6 +360,11 @@ console.log('cover ok');
   await sender.tick();
   const [peer, options] = sentTo.at(-1);
   assert.deepEqual([peer, options.caption, options.voiceNote, options.file.name, options.attributes[0].voice, options.attributes[0].duration], [42, 'Послушайте', true, 'voice.ogg', true, 3]);
+  // Фото уходит фото: имя .jpg, без атрибутов голосового и видео.
+  queue.push({ id: 'p1', text: 'Афиша', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { media: [{ type: 'photo', url: 'https://media/inbox/account/42/p.jpg', mime_type: 'image/jpeg', duration: null, file_name: null }] } });
+  await sender.tick();
+  const [, photo] = sentTo.at(-1);
+  assert.deepEqual([photo.caption, photo.file.name, photo.voiceNote, photo.attributes], ['Афиша', 'photo.jpg', undefined, undefined]);
   // Файл не из нашего бакета не качаем: сообщение не уходит.
   queue.push({ id: 'v2', text: '', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { media: [{ type: 'video', url: 'https://evil.example/x.mp4', mime_type: 'video/mp4', duration: 1, file_name: null }] } });
   await sender.tick();

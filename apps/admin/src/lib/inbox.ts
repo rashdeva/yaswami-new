@@ -145,3 +145,6 @@ export const voiceMime = (supported: (type: string) => boolean) =>
 
 /** Сколько идёт запись: «0:07», «1:23». */
 export const recordingTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** Размер файла для подписи: «3.4 МБ», от 10 МБ — без десятых. */
+export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} МБ`;

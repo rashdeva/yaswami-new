@@ -1,11 +1,12 @@
-// Файл в ответ человеку: запись голосового с микрофона и видео с диска. Файл начинает загружаться сразу, как только
+// Файл в ответ человеку: запись голосового с микрофона, видео и фото с диска или из буфера. Файл начинает загружаться сразу, как только
 // его приложили (useAttachment), — к нажатию «Отправить» он обычно уже на сервере.
 import type { OutgoingMedia } from '@yaswami/core';
+import { MEDIA_MAX_BYTES } from '@yaswami/core';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api.ts';
 import type { Outgoing } from '../api.ts';
-import { voiceMime } from '../lib/inbox.ts';
+import { megabytes, voiceMime } from '../lib/inbox.ts';
 
 /**
  * Запись голосового: `start` спрашивает микрофон и пишет, `stop` отдаёт запись, `cancel` выбрасывает.
@@ -75,6 +76,66 @@ export function readVideo(blob: File): Promise<Outgoing> {
     video.onerror = () => done({}); // формат браузеру не знаком (бывает с mov) — без размеров, сервер переложит в mp4
     video.src = url;
   });
+}
+
+// Файлы из Finder иногда приходят без типа (mov, heic) — тогда узнаём их по расширению.
+const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|tiff?|bmp|hei[cf])$/i;
+const VIDEO_EXT = /\.(mov|mp4|m4v|webm)$/i;
+// Картинки, которые сервер (sharp) открывает сам; остальное (HEIC с iPhone) перекладываем в JPEG здесь.
+const SERVER_IMAGE = /^image\/(jpeg|png|webp|gif|avif|tiff)$/;
+const PHOTO_SIDE = 2560; // как у сервера: больше Telegram не показывает
+
+export const isImage = (file: File) => file.type.startsWith('image/') || (!file.type && IMAGE_EXT.test(file.name));
+
+/** Картинка из буфера обмена (скриншот); null — в буфере её нет, вставится текст. */
+export const pastedImage = (data: DataTransfer): File | null => [...data.files].find(isImage) ?? null;
+
+/**
+ * Картинка, которую сервер не откроет (HEIC), — в JPEG силами браузера: Safari HEIC читает, Chrome — нет, тогда
+ * ошибка с подсказкой. Размер сразу уменьшаем до PHOTO_SIDE — меньше грузить.
+ */
+async function browserJpeg(file: File): Promise<Blob> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Браузер не открыл эту картинку: откройте фото в Safari или сохраните его как JPEG');
+  }
+  const k = Math.min(1, PHOTO_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * k);
+  canvas.height = Math.round(bitmap.height * k);
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  if (!jpeg) throw new Error('Не получилось подготовить фото');
+  return jpeg;
+}
+
+/** Файл с диска или из буфера: фото (сервер переложит его в JPEG) или видео; null — такой файл не отправляем. */
+export function readPicked(file: File): Promise<Outgoing> | null {
+  if (isImage(file)) {
+    const name = file.name || 'photo';
+    return SERVER_IMAGE.test(file.type)
+      ? Promise.resolve({ type: 'photo', blob: file, file_name: name })
+      : browserJpeg(file).then((blob) => ({ type: 'photo', blob, file_name: name.replace(/\.[a-z0-9]+$/i, '') + '.jpg' }));
+  }
+  if (file.type.startsWith('video/') || VIDEO_EXT.test(file.name)) return readVideo(file);
+  return null;
+}
+
+/**
+ * Приложить файл с диска или из буфера: слишком большой — говорим сразу, а не после минуты загрузки; не фото и не
+ * видео — тоже. `what` — что можно приложить, для текста ошибки. Ей пользуются ответ в переписке и рассылка.
+ */
+export function attachPicked(picked: File, attach: (file: Outgoing) => void, what = 'фото или видео') {
+  if (picked.size > MEDIA_MAX_BYTES) return void toast.error(`Файл ${megabytes(picked.size)} — больше ${megabytes(MEDIA_MAX_BYTES)}: Telegram столько не примет. Сожмите или обрежьте его`);
+  const read = readPicked(picked);
+  if (!read) return void toast.error(`Можно приложить только ${what}`);
+  read.then(attach, (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)));
 }
 
 /** Приложенный файл: `progress` — доля загруженного (0…1), `error` — текст ошибки загрузки. */
