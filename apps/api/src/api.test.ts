@@ -196,62 +196,102 @@ test('событие создаётся с типом билета по умол
   assert.deepEqual(list.map((e) => [e.my_approval_status, e.is_host]), [['approved', false]]);
 });
 
+/** Ждать, пока условие станет верным: для того, что API делает после ответа (afterCommit). Не дождались за `ms` — падаем. */
+async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
+  for (const end = Date.now() + ms; !(await check()); await new Promise((r) => setTimeout(r, 10))) {
+    if (Date.now() > end) throw new Error('не дождались');
+  }
+}
+
 test('обложка на заказ организатора: по фото из переписки и пожеланию, перерисовать, готовую бот присылает в чат', async () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
   const draw = illustrator.ask;
   const tasks: string[] = [];
-  let drawn!: () => void;
-  let done = new Promise<void>((resolve) => (drawn = resolve));
+  // Роль отвечает, только когда тест откроет ворота: так «пока рисуется» длится сколько нужно, а не сколько повезёт.
+  let open!: () => void;
+  const gate = () => new Promise<void>((resolve) => (open = resolve));
+  let waiting = gate();
   settings.illustratorUrl = 'http://illustrator.test';
-  illustrator.ask = async (t) => (tasks.push(t), setTimeout(drawn, 50), { cover_url: `data:image/png;base64,${png}`, video_url: null, keep: false });
+  illustrator.ask = async (t) => (tasks.push(t), await waiting, { cover_url: `data:image/png;base64,${png}`, video_url: null, keep: false });
   const photo = 'https://media.test/inbox/bot/4/a.jpg';
+  const wishOf = (task: string) => JSON.parse(task.slice(task.indexOf('\n') + 1));
   try {
     const host = tma(4, 'Антон');
+    const viewOf = async (id: string) => (await (await call(host, 'GET', `/events/${id}`)).json()) as EventView;
     // Новое событие с фото из переписки: роль рисует по нему, «оставить как есть» ей нельзя.
     sent.length = 0;
     const created = await newEvent(host, { cover: { photo_url: photo } });
-    assert.equal(created.cover_pending, true);
-    await done;
-    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual([created.cover_pending, created.cover_error], [true, undefined]);
+    open();
+    await until(() => sent.some(([m]) => m === 'sendPhoto'));
     assert.match(tasks[0]!, /^Организатор сам заказал обложку/);
-    const data = JSON.parse(tasks[0]!.slice(tasks[0]!.indexOf('\n') + 1));
-    assert.deepEqual([data.photo_url, data.wish], [photo, null]);
-    const view = (await (await call(host, 'GET', `/events/${created.event.id}`)).json()) as EventView;
+    assert.deepEqual([wishOf(tasks[0]!).photo_url, wishOf(tasks[0]!).wish], [photo, null]);
+    const view = await viewOf(created.event.id);
     assert.match(view.cover_url ?? '', /\/api\/photos\//);
     // Готовая обложка — организатору в чат, в его Telegram, а не по users.id.
-    const [method, body] = sent.find(([m]) => m === 'sendPhoto')!;
-    assert.equal(method, 'sendPhoto');
+    const [, body] = sent.find(([m]) => m === 'sendPhoto')!;
     assert.deepEqual([body.chat_id, body.photo], [4, view.cover_url]);
     assert.match(body.caption, /Обложка для «.+» готова/);
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
 
     // Перерисовать по пожеланию: старая обложка видна, пока рисуется новая.
-    done = new Promise<void>((resolve) => (drawn = resolve));
+    waiting = gate();
     const redo = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: { prompt: 'саксофон в синем свете' } });
     assert.equal(redo.status, 200);
     const pending = (await redo.json()) as EventView;
     assert.deepEqual([pending.cover_pending, pending.cover_url], [true, view.cover_url]);
     // Пока рисуется, второй заказ — отказ.
     assert.equal((await call(host, 'PATCH', `/events/${created.event.id}`, { cover: {} })).status, 409);
-    await done;
-    await new Promise((r) => setTimeout(r, 50));
-    assert.equal(JSON.parse(tasks[1]!.slice(tasks[1]!.indexOf('\n') + 1)).wish, 'саксофон в синем свете');
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    assert.equal(wishOf(tasks[1]!).wish, 'саксофон в синем свете');
+
+    // Два заказа одновременно: проходит один, второй — cover_pending.
+    waiting = gate();
+    const both = await Promise.all([1, 2].map(() => call(host, 'PATCH', `/events/${created.event.id}`, { cover: {} })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    // Не записалось событие (конец раньше начала) — место под обложку освобождается, следующий заказ проходит.
+    const broken = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: {}, end_at: '2020-01-01T00:00:00+07:00' });
+    assert.equal(broken.status, 400);
+    assert.equal((await viewOf(created.event.id)).cover_pending, false);
 
     // Фото не из переписки — отказ: иллюстратор не должен качать что угодно по ссылке.
     const bad = await call(host, 'PATCH', `/events/${created.event.id}`, { cover: { photo_url: 'https://evil.test/x.jpg' } });
     assert.deepEqual([bad.status, ((await bad.json()) as { error: string }).error], [400, 'bad_photo_url']);
+    // А при создании такой заказ событие не роняет: оно создано, причина — в cover_error, обложка рисуется по описанию.
+    const kept = await newEvent(host, { cover: { photo_url: 'https://evil.test/x.jpg' } });
+    assert.deepEqual([typeof kept.event.id, kept.cover_error, kept.cover_pending], ['string', 'bad_photo_url', true]);
+    open();
+    await until(async () => !(await viewOf(kept.event.id)).cover_pending);
+    assert.match(tasks.at(-1)!, /^Сделай только обложку/, 'без заказа — обычная обложка, организатору её не присылают');
+    // Иллюстратор выключен — событие тоже создаётся.
+    settings.illustratorUrl = '';
+    const off = await newEvent(host, { cover: { prompt: 'синий' } });
+    assert.deepEqual([off.cover_error, off.cover_pending], ['illustrator_off', false]);
+    settings.illustratorUrl = 'http://illustrator.test';
     // Чужое событие — отказ.
     assert.equal((await call(tma(5, 'Чужой'), 'PATCH', `/events/${created.event.id}`, { cover: {} })).status, 403);
+    // Команда обложку организатору не заказывает: в её правке поля нет — оно отбрасывается, ничего не рисуется.
+    const admins = settings.adminIds;
+    settings.adminIds = [70];
+    const byTeam = await call(tma(70, 'Админ'), 'PATCH', `/admin/events/${created.event.id}`, { cover: {} });
+    settings.adminIds = admins;
+    assert.deepEqual([byTeam.status, ((await byTeam.json()) as EventView).cover_pending], [200, false]);
+
     // Роль поддержки заказывает обложку за собеседника тем же полем.
     settings.supportKey = 'support-key-for-tests';
-    done = new Promise<void>((resolve) => (drawn = resolve));
+    waiting = gate();
     const ticket = issueTicket(await uid(4));
     const res = await call(`Bearer ${await issueToken(db, await uid(4), { scope: 'support' })}`, 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'person_events_update', arguments: { ticket, event_id: created.event.id, cover: { photo_url: photo, prompt: 'ярче' } } } });
     const out = JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text);
     assert.equal(out.cover_pending, true);
-    await done;
-    await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual(JSON.parse(tasks[2]!.slice(tasks[2]!.indexOf('\n') + 1)).wish, 'ярче');
+    open();
+    await until(async () => !(await viewOf(created.event.id)).cover_pending);
+    assert.equal(wishOf(tasks.at(-1)!).wish, 'ярче');
   } finally {
+    open?.();
     illustrator.ask = draw;
     settings.illustratorUrl = '';
     settings.supportKey = '';
@@ -1685,6 +1725,18 @@ test('вложения: голосовое боту и на аккаунт ле�
     assert.deepEqual(asked.slice(-3).map((t) => t.content), [`[фото, ссылка: https://media.test/${puts[1]}]`, 'В 19:00 на Ми Кхе.', 'На основе этой фотки создай обложку']);
     const inFeed = ((await (await call(admin, 'GET', '/admin/inbox')).json()) as InboxFeed).messages.find((m) => m.meta?.media?.[0]?.type === 'photo')!;
     assert.equal(messageWithMedia(inFeed.text, inFeed.meta?.media), '[фото]', 'в ленте админки — без ссылки');
+    // Альбом: три фото — три сообщения с общим media_group_id, подпись у первого. Роль отвечает один раз,
+    // остальные фото ложатся в переписку.
+    sent.length = 0;
+    const calls: SupportTurn[][] = [];
+    support.ask = async (history) => (calls.push(history), { text: 'Создать событие по афише?', human: null });
+    for (const [i, caption] of ['Вот афиша', undefined, undefined].entries()) {
+      await handleUpdate(db, botMessage(72, '', { text: undefined, caption, media_group_id: 'album1', photo: [{ file_id: `a${i}`, file_unique_id: `au${i}`, width: 90, height: 90 }] }));
+    }
+    assert.equal(calls.length, 1, 'на альбом — один ответ');
+    assert.deepEqual(sent.filter(([m]) => m === 'sendMessage').map(([, b]) => b.text), ['Создать событие по афише?']);
+    assert.equal((await db.select().from(messages).where(sql`${messages.meta}->'media'->0->>'type' = 'photo'`)).length, 4, 'все фото альбома в переписке');
+    support.ask = async (history) => ((asked = history), { text: 'В 19:00 на Ми Кхе.', human: null });
     // Файл, на который роли смотреть нечего, — заготовка, роль не зовём.
     sent.length = 0;
     asked = [];

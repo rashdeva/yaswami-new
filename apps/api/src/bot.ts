@@ -66,10 +66,11 @@ async function sendWelcome(chatId: number): Promise<void> {
 // ответ на каждое лишнее сообщение сам занимал бы очередь отправки.
 const inbound = windowCounter<number>(60_000);
 const mediaToday = windowCounter<number>(86_400_000);
+const albums = windowCounter<string>(60_000); // сколько фото альбома уже пришло: отвечаем на первое
 // Ответ роли стоит запроса к ИИ: один человек не должен выбрать все.
 const asked = windowCounter<number>(60_000);
 /** Для тестов: обнулить счётчики. */
-export const resetBotLimits = () => { inbound.clear(); mediaToday.clear(); asked.clear(); };
+export const resetBotLimits = () => { inbound.clear(); mediaToday.clear(); asked.clear(); albums.clear(); };
 
 const RSVP_WORDS = { approved: 'идёт', maybe: 'думает', declined: 'не идёт', waitlist: 'в листе ожидания', pending_approval: 'записался, ждёт подтверждения организатора' } as const;
 
@@ -253,6 +254,9 @@ export async function handleUpdate(db: Db, update: unknown): Promise<void> {
   // Фото без подписи тоже ведёт роль: она смотрит его по ссылке из переписки (это афиша? сделать обложку?). Заготовка — только
   // тому, на что ей смотреть нечего: файл, стикер, вложение сверх дневного лимита.
   if (!said && !media?.some(isPicture)) return say(REPLIES.photo);
+  // Альбом приходит пачкой сообщений, подпись — только у одного. Отвечает роль один раз: на первое фото альбома или на
+  // подписанное; остальные фото просто ложатся в переписку, роль увидит их в истории при следующем ответе.
+  if (m.mediaGroup && albums.hit(m.mediaGroup) > 1 && !said) return;
   // Всё остальное ведёт роль поддержки. Её нет, она недоступна — отвечаем, что вернёмся, и диалог ждёт нас.
   const allowed = !settings.supportUserIds.length || settings.supportUserIds.includes(m.from.id);
   if (!settings.supportUrl || !allowed) return say(REPLIES.unavailable);

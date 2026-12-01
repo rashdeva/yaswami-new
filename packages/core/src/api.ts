@@ -41,7 +41,7 @@ export const EventCoverInput = z.object({
   prompt: z.string().trim().min(1).max(500).optional().describe("The person's own wish for the cover in their words: what to show, mood, colour"),
 });
 export type EventCoverInput = z.infer<typeof EventCoverInput>;
-const cover = EventCoverInput.describe('Order a new cover from the illustrator, from a photo and/or a wish; omit both fields to draw from the description. The event gets cover_pending: true, the bot sends the cover to the host when it is ready (1–3 minutes). Errors: bad_photo_url (not a photo from the conversation), cover_pending (one is being drawn already), cover_limit (too many today), illustrator_off');
+const cover = EventCoverInput.describe('Order a new cover from the illustrator, from a photo and/or a wish; omit both fields to draw from the description. The event gets cover_pending: true, the bot sends the cover to the host when it is ready (1–3 minutes). On update, errors: bad_photo_url (not a photo from the conversation), cover_pending (one is being drawn already), cover_limit (too many today), illustrator_off. On create the event is created anyway and the reason comes back as cover_error');
 
 export const EventCreateInput = eventFields
   .partial({
@@ -111,6 +111,11 @@ export interface EventView {
   event: HostedEvent;
   cover_url: string | null; // в Luma — event.cover_url; у нас картинка хранится отдельно от строки события, поэтому рядом с ним
   cover_pending: boolean; // в Luma нет: обложку сейчас рисует иллюстратор, через минуту-другую появится cover_url
+  /**
+   * В Luma нет. Создание с `cover`, а заказ обложки не принят: событие всё равно создано, а здесь — почему обложку
+   * не заказали (`illustrator_off`, `cover_limit`, `bad_photo_url`). Есть только в ответе на создание.
+   */
+  cover_error?: string;
   ticket_types: TicketType[];
   /** `id` — страница организатора (Host), если у него она есть и открыта; в Luma такого нет. */
   host: { id: string | null; first_name: string; user_photo_url: string | null };
