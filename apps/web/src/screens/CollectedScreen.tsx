@@ -1,6 +1,6 @@
 import { useTopics } from '../hooks/useTopics.ts';
 import { useEffect, useState } from 'react';
-import { collectedIsPast, collectedPath, collectedWhen, topicIcon, topicSlug } from '@yaswami/core';
+import { collectedIsPast, collectedPath, collectedWhen, mapsUrl, topicIcon, topicSlug } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { startLogin } from '../api.ts';
 import { useCollectedEvent } from '../hooks/useCollectedEvent.ts';
@@ -63,6 +63,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
   const past = collectedIsPast(event);
   const host = event.hosts?.[0];
   const where = [event.place, event.address].filter(Boolean).join(', ');
+  const maps = mapsUrl(where, city);
   const { hero: postVideo, gallery } = mediaLayout(event.media);
   const cover = !!(event.cover_url || event.video_url || postVideo);
 
@@ -121,7 +122,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
           {past && <small>Событие прошло</small>}
           <h1>{event.title}</h1>
           <p className="when">{collectedWhen(event.starts_at)}</p>
-          <p className="where">📍 {where || city}</p>
+          <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {where || city}</a></p>
         </div>
         {actions && <div className="acts" ref={watch}>{actions}</div>}
       </div>

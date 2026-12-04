@@ -87,12 +87,11 @@ export function FeedScreen({ lead, tail, onOpen, onOpenShelf, onOpenDirection, o
       <ProfileButton />
       <div className="head">
         <h1>События</h1>
-        {city.chosen && <CityPick />}{/* пока не выбран — ниже полноэкранный выбор города */}
+        <CityPick />
       </div>
     </div>
   );
   if (city.chosen === undefined) return <>{top}<div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div></>;
-  if (!city.chosen) return <>{top}<CityPicker cities={city.cities} locate={city.locate} onPick={city.set} /></>;
 
   const searchField = <SearchField value={query} onChange={onQuery} label="Поиск событий" placeholder="Йога, концерт, пиклбол…" />;
   if (query) {
@@ -215,38 +214,6 @@ function TopicPicker({ groups, saving, error, onSave }: PickerProps) {
       <div className="cta-row">
         <button className="cta" disabled={saving || !topics.length} onClick={() => onSave(topics)}>{saving ? 'Сохраняем…' : 'Сообщать о новом'}</button>
         <button className="cta alt" disabled={saving} onClick={() => onSave([])}>Не сейчас</button>
-      </div>
-    </section>
-  );
-}
-
-interface CityPickerProps {
-  cities: { id: string; name: string }[];
-  locate: () => Promise<string | null>;
-  onPick: (city_id: string) => void;
-}
-
-/** «Где вы?» — первый вопрос витрины: без города не знаем, что показывать. Поменять — в шапке витрины и в профиле. */
-function CityPicker({ cities, locate, onPick }: CityPickerProps) {
-  const [locating, setLocating] = useState(false);
-  const [missed, setMissed] = useState(false);
-  const byLocation = async () => {
-    setLocating(true);
-    const id = await locate();
-    setLocating(false);
-    if (id) onPick(id);
-    else setMissed(true);
-  };
-  return (
-    <section className="topics-ask">
-      <h2>Где вы?</h2>
-      <p className="note lead">Покажем события вашего города и соседних. Поменять можно в любой момент — нажмите на город вверху.</p>
-      <div className="chips">
-        {cities.map((c) => <button key={c.id} className="chip" onClick={() => onPick(c.id)}>{c.name}</button>)}
-      </div>
-      {missed && <p className="note" role="alert">Не получилось определить город рядом с вами — выберите из списка.</p>}
-      <div className="cta-row">
-        <button className="cta alt" disabled={locating} onClick={() => void byLocation()}>{locating ? 'Ищем…' : '📍 Определить по геолокации'}</button>
       </div>
     </section>
   );

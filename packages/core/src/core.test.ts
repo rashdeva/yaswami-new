@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Event, Guest, GuestWithName, TicketType } from './index.ts';
-import { collectedBadges, Event as EventSchema, nearbyCityIds, nearestCityId, popularIds, PUBLIC_STATE_MAX_BYTES, botIntentParam, botIntentUrl, parseBotIntent, parseStart, isPublicFeedback, shownAverage, rsvp, ticketTypeRemovalError, toPublicState, SourceAddInput, submittedChannel } from './index.ts';
+import { collectedBadges, Event as EventSchema, mapsUrl, nearbyCityIds, nearestCityId, popularIds, PUBLIC_STATE_MAX_BYTES, botIntentParam, botIntentUrl, parseBotIntent, parseStart, isPublicFeedback, shownAverage, rsvp, ticketTypeRemovalError, toPublicState, SourceAddInput, submittedChannel } from './index.ts';
 
 const now = new Date('2026-11-11T12:00:00Z');
 const event: Event = {
@@ -269,4 +269,9 @@ test('намерение в ссылке на бота: добавление и 
   assert.deepEqual(parseBotIntent(parseStart('add_event-r15-sinsta').param), { type: 'add', kind: 'event' });
   assert.deepEqual(parseBotIntent(parseStart(`fb_${host_id.replaceAll('-', '')}-sqr`).param), { type: 'feedback', host_id });
   for (const other of [undefined, '', 'e_0123456789', 'add_car', 'fb_123', 'c_danang-7-0']) assert.equal(parseBotIntent(other), null, String(other));
+});
+
+test('место: ссылка из анонса открывается как есть, иначе поиск в Google Картах', () => {
+  assert.equal(mapsUrl('Студия Б, локация (https://maps.app.goo.gl/k6E9)', 'Дананг'), 'https://maps.app.goo.gl/k6E9');
+  assert.equal(mapsUrl('Кафе «Лес»', null, 'Дананг'), 'https://www.google.com/maps/search/?api=1&query=%D0%9A%D0%B0%D1%84%D0%B5%20%C2%AB%D0%9B%D0%B5%D1%81%C2%BB%2C%20%D0%94%D0%B0%D0%BD%D0%B0%D0%BD%D0%B3');
 });

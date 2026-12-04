@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { Event, RsvpStatus } from '@yaswami/core';
+import { mapsUrl, type Event, type RsvpStatus } from '@yaswami/core';
 import { useEvent, useEventVisit } from '../hooks/useEvent.ts';
 import { useScrolledPast } from '../hooks/useScrolledPast.ts';
+import { useCity } from '../hooks/useSession.ts';
 import { eventLink, kindIcon, when } from '../format.ts';
-import { haptic } from '../tg.ts';
+import { haptic, openExternal } from '../tg.ts';
 import { shareEvent } from '../share.ts';
 import { About } from '../components/About.tsx';
 import { GuestRow } from '../components/GuestRow.tsx';
@@ -32,6 +33,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
   const [saving, setSaving] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [watch, barShown] = useScrolledPast();
+  const city = useCity();
 
   useEventVisit(id);
 
@@ -55,6 +57,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
   const share = () => shareEvent(view.event, userId, toast);
   const link = eventLink(event.id, userId);
   const where = [event.place, event.geo_address_json?.address].filter(Boolean).join(', ');
+  const maps = mapsUrl(where, city.nameOf(event.city_id ?? ''));
   // Видимость меняется сразу: ответ сервера говорит, ушло ли событие команде или вернулось в афишу.
   const setVisibility = (visibility: 'public' | 'private') => {
     setSaving(true);
@@ -131,7 +134,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
           {event.status !== 'published' && <small>{event.status === 'cancelled' ? 'Отменено' : 'Черновик'}</small>}
           <h1>{event.name}</h1>
           <p className="when">{when(event.start_at, event.timezone)}</p>
-          {where && <p className="where">📍 {where}</p>}
+          {where && <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {where}</a></p>}
         </div>
         <div className="acts" ref={watch}>{actions}</div>
       </div>

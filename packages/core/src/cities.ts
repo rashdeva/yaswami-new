@@ -40,3 +40,13 @@ export function nearestCityId(cities: readonly Place[], at: { latitude: number; 
   }
   return best?.id ?? null;
 }
+
+/**
+ * Куда ведёт нажатие на место события. Ссылка в адресе — точка от организатора (сборщик дописывает её
+ * в текст: «локация (https://maps.app.goo.gl/…)»), открываем её; иначе поиск в Google Картах по названию,
+ * адресу и городу. На телефоне обе открывают приложение Карт. В Luma такого нет.
+ */
+export function mapsUrl(...parts: (string | null | undefined)[]): string {
+  const text = parts.filter(Boolean).join(', ');
+  return text.match(/https?:\/\/[^\s)]+/)?.[0] ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`;
+}
