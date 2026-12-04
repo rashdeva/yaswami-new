@@ -26,6 +26,8 @@ interface Props {
   back?: ReactNode;
   /** Справа сверху в шапке: «поделиться», «настройки». */
   tools?: ReactNode;
+  /** Внизу шапки: кнопки «Написать», «Канал» на чужой странице. */
+  acts?: ReactNode;
   /** Под «о себе»: у моего профиля — «Поделиться профилем». */
   lead?: ReactNode;
   /** Показывать «Ближайшие события». В моём профиле их заменяют «Мои события». */
@@ -34,7 +36,7 @@ interface Props {
   onOpenProduct: (product: ProductItem) => void;
 }
 
-export function HostProfile({ host, loaded, city, own, back, tools, lead, events, onOpenEvent, onOpenProduct }: Props) {
+export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, events, onOpenEvent, onOpenProduct }: Props) {
   useTopics(); // иконки и цвета тем — из базы: перерисоваться, когда пришли
   const sheet = usePracticeSheet();
   const [viewing, setViewing] = useState<number | null>(null);
@@ -50,6 +52,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, lead, events
         <small>{[city, ...host.topics].join(' · ')}</small>
         <h1>{host.name}</h1>
         {reputation(host.feedback) && <small className="rating">{reputation(host.feedback)}</small>}
+        {acts}
       </div>
 
       {host.summary && <div className="group"><div className="meta"><div className="text">{host.summary}</div></div></div>}

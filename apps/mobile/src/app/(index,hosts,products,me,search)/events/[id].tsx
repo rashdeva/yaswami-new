@@ -1,8 +1,8 @@
 // Событие Ясвами: гость отвечает «Пойду / Думаю / Не пойду» прямо здесь. Смотреть его можно только вошедшим.
 import { Image } from 'expo-image';
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, Text, View } from 'react-native';
-import type { RsvpStatus } from '@yaswami/core';
+import { Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { mapsUrl, type RsvpStatus } from '@yaswami/core';
 import { ApiError } from '@/api';
 import { Button } from '@/components/button';
 import { Row, Section } from '@/components/section';
@@ -54,7 +54,7 @@ function EventBody({ id }: { id: string }) {
         <View style={{ gap: 6 }}>
           <Text selectable style={{ color: colors.label, fontSize: 28, fontWeight: '700' }}>{event.name}</Text>
           <Text selectable style={{ color: colors.label, fontSize: 17 }}>{when(event.start_at, event.timezone)}</Text>
-          {!!place && <Text selectable style={{ color: colors.secondaryLabel, fontSize: 17 }}>📍 {place}</Text>}
+          {!!place && <Text selectable onPress={() => void Linking.openURL(mapsUrl(place))} style={{ color: colors.secondaryLabel, fontSize: 17, textDecorationLine: 'underline' }}>📍 {place}</Text>}
           <Text style={{ color: colors.secondaryLabel, fontSize: 15 }}>Организатор: {host.first_name}</Text>
         </View>
         {event.status === 'published' && !view.is_host && (

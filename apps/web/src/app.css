@@ -134,10 +134,12 @@ h2 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; margin: 28px 20p
 /* Главное о событии — под картинкой: название, крупно дата и время, адрес. */
 .hero .sum { margin-top: 14px; }
 .hero .acts { align-self: stretch; margin-top: 20px; color: var(--text); }
-.hero .acts .cta-row { margin-top: 0; }
+.hero .acts .cta-row:first-child { margin-top: 0; }
 .hero.cov .sum { margin-top: auto; align-self: stretch; text-shadow: 0 1px 12px rgba(0, 0, 0, .45); }
 .hero .when { margin: 10px 0 0; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 .hero .where { margin: 6px 0 0; font-size: 16px; opacity: .92; overflow-wrap: anywhere; }
+/* Место — ссылка на Google Карты: цвет как у текста шапки, подчёркивание выдаёт, что нажимается. */
+.hero .where a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
 /* карточка события: обложка 3:4 слева, текст справа; одна в витрине и в «моих событиях» */
 .feed { display: grid; gap: 10px; margin: 0 16px; }

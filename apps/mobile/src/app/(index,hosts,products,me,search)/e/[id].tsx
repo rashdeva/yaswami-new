@@ -2,7 +2,7 @@
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Linking, ScrollView, Share, Text, View } from 'react-native';
-import { collectedIsPast, collectedPath, collectedWhen, TOPIC_GUIDES } from '@yaswami/core';
+import { collectedIsPast, collectedPath, collectedWhen, mapsUrl, TOPIC_GUIDES } from '@yaswami/core';
 import { SITE } from '@/api';
 import { Button } from '@/components/button';
 import { Badges } from '@/components/event-row';
@@ -51,7 +51,7 @@ export default function CollectedEvent() {
           {past && <Text style={{ color: colors.secondaryLabel, fontSize: 15 }}>Событие прошло</Text>}
           <Text selectable style={{ color: colors.label, fontSize: 28, fontWeight: '700' }}>{event.title}</Text>
           <Text selectable style={{ color: colors.label, fontSize: 17 }}>{collectedWhen(event.starts_at)}</Text>
-          {!!where && <Text selectable style={{ color: colors.secondaryLabel, fontSize: 17 }}>📍 {where}</Text>}
+          {!!where && <Text selectable onPress={() => void Linking.openURL(mapsUrl(where))} style={{ color: colors.secondaryLabel, fontSize: 17, textDecorationLine: 'underline' }}>📍 {where}</Text>}
           <Badges event={event} />
         </View>
         {!past && (
