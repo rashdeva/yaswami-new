@@ -33,6 +33,7 @@ import * as hs from './host-searches.ts';
 import * as pf from './practice-feedback.ts';
 import { addSource } from './sources.ts';
 import * as s from './services.ts';
+import * as share from './share.ts';
 import { createShelf, deleteShelf, getShowcase, listShelves, updateShelf } from './shelves.ts';
 import { getTopicIcon, listTopics } from './topics.ts';
 import { settings } from './settings.ts';
@@ -118,6 +119,11 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
     .post('/', json(ProductCreateInput), async (c) => c.json(await createProduct(db, c.var.actor, c.req.valid('json')), 201));
   const userPractices: Hono<Env> = new Hono<Env>()
     .post('/', json(PracticeCreateInput), async (c) => c.json(await createPractice(db, c.var.actor, c.req.valid('json')), 201));
+  // «Поделиться» карточкой (share.ts) — тоже отдельно: глубина типов основной цепочки.
+  const shareMessages: Hono<Env> = new Hono<Env>()
+    .post('/collected-events/:id/share', async (c) => c.json(await share.shareCollectedEvent(db, c.var.actor, c.req.param('id'))))
+    .post('/events/:id/share', async (c) => c.json(await share.shareEvent(db, c.var.actor, c.req.param('id'))))
+    .post('/hosts/:id/share', async (c) => c.json(await share.shareHost(db, c.var.actor, c.req.param('id'))));
   // Разовый поиск людей (host-searches.ts) — отдельным приложением: общая цепочка упёрлась в предел глубины типов.
   const runHostSearches: Hono<Env> = new Hono<Env>()
     .post('/', json(HostSearchRunInput), async (c) => c.json(await hs.runHostSearch(db, c.var.actor, c.req.valid('json')), 201));
@@ -457,6 +463,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   app.route('/products', userProducts); // после входа и запрета токенам ролей, как /sources
   app.route('/practices', userPractices);
   app.route('/me/host', selfHost);
+  app.route('/', shareMessages);
   app.route('/host-searches/run', runHostSearches);
   app.route('/admin/hosts', adminHostFeedback);
   app.route('/sources', userSources); // после входа и запрета токенам ролей: только вошедшему человеку

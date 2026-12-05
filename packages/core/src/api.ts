@@ -322,6 +322,13 @@ export type SearchEntry =
   | { type: 'product'; product: ProductItem };
 export interface SearchResult { entries: SearchEntry[] } // самые подходящие первыми
 
+/**
+ * Готовое сообщение для «Поделиться» в мини-приложении: карточка события (обложка или ролик, подпись, кнопка «Открыть»),
+ * которую бот сохранил для человека (Bot API `savePreparedInlineMessage`). Мини-приложение отдаёт `id` в
+ * `WebApp.shareMessage`, человек выбирает чат. Как `PreparedInlineMessage` в Bot API; в Luma такого нет.
+ */
+export interface PreparedShareMessage { id: string; expiration_date: number }
+
 /** Карточка собранного события для витрины. */
 export interface CollectedEventItem extends Omit<CollectedEvent, 'telegram_username' | 'whatsapp_phone' | 'instagram_username' | 'url'> {
   id: string; // годится для адреса страницы: <канал>-<публикация>-<номер события в ней>, из Instagram — ig.<публикация>-<номер>

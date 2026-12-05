@@ -12,7 +12,7 @@ import { collectedLink, placeLabel } from '../format.ts';
 import { mediaLayout } from '../media.ts';
 import { useHeroVideo } from '../hooks/useHeroVideo.ts';
 import { MediaViewer } from '../components/MediaViewer.tsx';
-import { shareLink } from '../share.ts';
+import { shareCollectedEvent } from '../share.ts';
 import { About } from '../components/About.tsx';
 import { GuestRow } from '../components/GuestRow.tsx';
 import { ShareButton } from '../components/ShareButton.tsx';
@@ -77,7 +77,7 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
   // Кнопки сначала лежат в шапке; когда её прокрутили, их копия выезжает снизу.
   const actions = past ? null : (
     <div className="cta-row">
-      <ShareButton onClick={() => shareLink(collectedLink(id), `${event.title}\n${collectedWhen(event.starts_at)}, ${city}`, toast)} />
+      <ShareButton onClick={() => shareCollectedEvent(id, collectedLink(id), `${event.title}\n${collectedWhen(event.starts_at)}, ${city}`, toast)} />
       {onClaim ? (
         <button
           className="cta"

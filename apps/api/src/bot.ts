@@ -5,6 +5,7 @@ import { collectedWhen, isPicture, parseBotIntent, parseStart } from '@yaswami/c
 import type { Db } from './db/client.ts';
 import { isBannedTelegram, setBotBlocked, touchUser, upsertUser } from './auth.ts';
 import { handleFeedbackCallback, saveFeedbackComment } from './feedback.ts';
+import { handleShareCallback } from './share.ts';
 import { handlePracticeFeedbackCallback, startHostFeedback, takePracticeFeedbackText } from './practice-feedback.ts';
 import { alertAdmins, recordIncoming, setAttention, supportHistory } from './inbox.ts';
 import { writing } from './live.ts';
@@ -198,6 +199,7 @@ export async function handleUpdate(db: Db, update: unknown): Promise<void> {
   const senderId = from?.message?.from?.id ?? from?.callback_query?.from?.id;
   if (senderId !== undefined && await isBannedTelegram(db, senderId)) return;
   if (await handleFeedbackCallback(db, update)) return; // оценка события кнопкой под карточкой
+  if (await handleShareCallback(db, update)) return; // «Пойду» под карточкой события, которой поделились
   if (await handlePracticeFeedbackCallback(db, update)) return; // об услуге мастера: выбор услуги, оценка, «не дошёл»
   const m = parseIncoming(update);
   if (!m) return;
