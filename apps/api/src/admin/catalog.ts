@@ -7,6 +7,7 @@ import { audited } from '../audit.ts';
 import { assertLibrarianMayEditEvent } from '../librarian.ts';
 import type { Db } from '../db/client.ts';
 import { events, guests, hosts, practices, practiceSignups, products, users } from '../db/schema.ts';
+import { assertAvatarUrl } from '../host-style.ts';
 import * as s from '../services.ts';
 
 /** Событие афиши любого статуса с профилем организатора и теми, кто нажал «Записаться» (гости `pending_approval`). */
@@ -80,6 +81,7 @@ export const createHost = (db: Db, ctx: Ctx, input: HostCreateInput): Promise<Ad
 export const updateHost = (db: Db, ctx: Ctx, id: string, { practices: list, ...input }: HostUpdateInput): Promise<AdminHost> =>
   audited(db, ctx, { action: 'admin_hosts_update', entity: 'host', id, input: { ...input, ...(list ? { practices: list } : {}) } }, async (tx) => {
     await s.assertCity(tx, input.city_id);
+    assertAvatarUrl(input.avatar_url);
     const values = { ...input, ...(input.username ? { username: normalUsername(input.username) } : {}), ...(input.channel ? { channel: normalUsername(input.channel) } : {}),
       ...(input.instagram_handle ? { instagram_handle: input.instagram_handle.replace(/^@/, '').toLowerCase() } : {}) };
     const [host] = Object.keys(values).length

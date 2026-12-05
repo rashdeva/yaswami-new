@@ -2,6 +2,7 @@
 // только `feedback_email` — письмо с вопросом после события; ни ресурса отзывов, ни оценки организатора в API нет.
 // Имена — наши, в пару к отзывам на событие (`feedback` у события, `event_feedback`).
 import * as z from 'zod';
+import { AVATAR_URL_HELP, hostAvatarUrl, TINT_COLOR_HELP, tintColor } from './api.ts';
 
 /** Сколько оценок нужно, чтобы показать среднюю: одна оценка — это мнение одного человека, а не репутация. */
 export const FEEDBACK_AVERAGE_MIN = 3;
@@ -58,17 +59,21 @@ export interface HostFeedbackEntry {
   updated_at: Date;
 }
 
-/** Правка своего профиля организатора самим мастером. Пока одно поле: что он даёт гостю за отзыв; null — убрать. */
+/** Правка своего профиля организатора самим мастером: что он даёт гостю за отзыв и стиль страницы; null — убрать. Не переданное не меняется. */
 export const HostSelfUpdateInput = z.object({
   feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable()
     .describe('What the organizer gives a guest for leaving feedback, in their own words ("−10% на следующий визит"); null removes it. The organizer honours it themselves: the service does not check or pay it'),
-});
+  tint_color: tintColor.nullable().describe(TINT_COLOR_HELP),
+  avatar_url: hostAvatarUrl.nullable().describe(AVATAR_URL_HELP),
+}).partial();
 export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
 
 /** Свой профиль организатора. `feedback_url` — ссылка «оставьте отзыв обо мне» для клиентов мастера: открывает бота. */
 export interface HostSelf {
   host_id: string;
   feedback_bonus: string | null;
+  tint_color: string | null; // стиль страницы: акцентный цвет #rrggbb; null — цвет темы
+  avatar_url: string | null; // стиль страницы: логотип в нашем бакете; null — аватарка из Telegram
   feedback_url: string;
 }
 

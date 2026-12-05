@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { CollectedEventItem, ProductItem } from '@yaswami/core';
 import { track } from '../analytics.ts';
+import { Brand } from '../brand.ts';
 import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
 import { useHost } from '../hooks/useHosts.ts';
@@ -73,13 +74,13 @@ export function HostScreen({ id, city, onOpenEvent, onOpenProduct, onBack, own, 
   );
 
   return (
-    <>
+    <Brand tint={host.tint_color}>
       <HostProfile host={host} loaded={loaded} city={city} own={own} events onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
         back={onBack && <button className="back" onClick={onBack}>← Назад</button>}
         tools={<HeroButton icon="share" label="Поделиться" onClick={() => shareLink(hostLink(id), `${host.name} — ${city}`, toast)} />}
         acts={<div className="acts" ref={watch}>{actions}</div>} />
 
       <div className="main" data-off={!barShown || undefined} inert={!barShown}><div>{actions}</div></div>
-    </>
+    </Brand>
   );
 }

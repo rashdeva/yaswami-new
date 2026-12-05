@@ -30,6 +30,7 @@ import { createPractice, createProduct } from './maker.ts';
 import { handleMcp } from './mcp.ts';
 import { getPhoto } from './photos.ts';
 import * as hs from './host-searches.ts';
+import { suggestHostStyle } from './host-style.ts';
 import * as pf from './practice-feedback.ts';
 import { addSource } from './sources.ts';
 import * as s from './services.ts';
@@ -124,9 +125,14 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   // Бонус мастера за отзыв и отзывы на его услуги для команды (practice-feedback.ts) — по той же причине отдельно. Сам отзыв гость оставляет в боте.
   const selfHost: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await pf.getHostSelf(db, c.var.actor)))
-    .patch('/', json(HostSelfUpdateInput), async (c) => c.json(await pf.updateHostSelf(db, c.var.actor, c.req.valid('json'))));
+    .patch('/', json(HostSelfUpdateInput), async (c) => c.json(await pf.updateHostSelf(db, c.var.actor, c.req.valid('json'))))
+    // Стиль страницы (host-style.ts): подбор по каналу и картинка для логотипа — телом запроса, как файл в переписку.
+    .get('/style-suggestion', async (c) => c.json(await pf.suggestOwnHostStyle(db, c.var.actor)))
+    .post('/media', async (c) =>
+      c.json(await pf.uploadOwnHostMedia(db, c.var.actor, MediaUploadInput.parse(c.req.query()), Buffer.from(await c.req.arrayBuffer()), c.req.header('content-type') ?? '')));
   const adminHostFeedback: Hono<Env> = new Hono<Env>()
     .get('/:id/feedback', async (c) => c.json(await pf.listHostFeedback(db, c.req.param('id'))))
+    .get('/:id/style-suggestion', async (c) => c.json(await suggestHostStyle(db, c.req.param('id'))))
     .patch('/:id/feedback/:practice_id/:user_id', json(HostFeedbackUpdateInput), async (c) =>
       c.json(await pf.updateHostFeedback(db, ctx(c), c.req.param('id'), c.req.param('practice_id'), userId.parse(c.req.param('user_id')), c.req.valid('json'))))
     .delete('/:id/feedback/:practice_id/:user_id', async (c) => {

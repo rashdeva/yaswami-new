@@ -10,6 +10,7 @@ import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
 import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, messageWithMedia, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
 import { bot } from './telegram.ts';
+import type { HostSelf, HostStyleSuggestion } from '@yaswami/core';
 import type { Blast, BlastList, BlastRecipients, CollectedEvent, CollectedMedia, OutgoingMedia } from '@yaswami/core';
 import { issueToken, signInWith, telegramIdOf, userIdByTelegram, verifyInitData } from './auth.ts';
 import type { Db } from './db/client.ts';
@@ -51,6 +52,7 @@ const insertCollected = (rows: CollectedSeed | CollectedSeed[]) => db.insert(eve
 
 import sharp from 'sharp';
 import { transcriber } from './media.ts';
+import { channelReader, parseChannelPage } from './host-style.ts';
 import type { SupportTurn } from './support.ts';
 import { curator, host, hunter, illustrator, issueTicket, librarian, parseIllustration, parseSupportReply, support, verifyTicket } from './support.ts';
 import { recordHostLead, recordLead, resetAlerts } from './inbox.ts';
@@ -403,7 +405,7 @@ test('MCP: список инструментов, создание событи�
     'cities_list', 'collected_events_claim', 'collected_events_get', 'collected_events_list', 'collected_events_signup', 'contacts_list',
     'events_create', 'events_get', 'events_list', 'events_rsvp', 'events_ticket_types_create', 'events_ticket_types_delete',
     'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_run', 'host_searches_update',
-    'hosts_get', 'hosts_get_self', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
+    'hosts_get', 'hosts_get_self', 'hosts_get_style_suggestion', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
   ]);
   const create = tools.find((t: { name: string }) => t.name === 'events_create');
   assert.deepEqual(create.inputSchema.required.sort(), ['kind', 'name', 'start_at', 'timezone']);
@@ -639,7 +641,7 @@ test('подтверждение владельцем: предлагается 
 
   // витрина теперь ведёт на событие Ясвами, повторно подтвердить нельзя, предложение исчезло
   const item = (await (await app.request('/collected-events/danangevent-5-0')).json()) as CollectedEventItem;
-  assert.deepEqual(item.hosts, [{ id: listedHost.id, name: 'Ксения', summary: 'Преподаёт бачату.', channel_url: 'https://t.me/ksenia_dance', instagram_handle: null, photo_url: 'https://t.me/i/userpic/320/u30.jpg', confirmed: true, photos: [] }]);
+  assert.deepEqual(item.hosts, [{ id: listedHost.id, name: 'Ксения', summary: 'Преподаёт бачату.', channel_url: 'https://t.me/ksenia_dance', instagram_handle: null, photo_url: 'https://t.me/i/userpic/320/u30.jpg', tint_color: null, confirmed: true, photos: [] }]);
   assert.equal(item.claimed_event_id, view.event.id);
   assert.equal((await call(owner, 'POST', '/collected-events/danangevent-5-0/claim')).status, 409);
   assert.deepEqual(((await (await call(owner, 'GET', '/me')).json()) as Me).claimable, []);
@@ -2352,7 +2354,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', tint_color: null, avatar_url: null, feedback_url: (await page()).feedback_url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);
@@ -3231,6 +3233,7 @@ const ADMIN_PAIRS: Record<string, string> = {
   admin_hosts_create: 'POST /admin/hosts',
   admin_hosts_get: 'GET /admin/hosts/:id',
   admin_hosts_update: 'PATCH /admin/hosts/:id',
+  admin_hosts_get_style_suggestion: 'GET /admin/hosts/:id/style-suggestion',
   admin_practices_update: 'PATCH /admin/practices/:id',
   admin_products_list: 'GET /admin/products',
   admin_products_update: 'PATCH /admin/products/:id',
@@ -3799,6 +3802,73 @@ test('разовый поиск людей: только с возможност
   }
 });
 
+test('стиль страницы: подбор по каналу, логотип из бакета, цвет — у организатора (REST и MCP) и у команды', async () => {
+  settings.adminIds = [70];
+  const [M, G] = [9180, 9181];
+  for (const id of [M, G]) await call(tma(id, `P${id}`), 'GET', '/me');
+  const me = tma(M, `P${M}`);
+  const [host] = await db.insert(hosts).values({ user_id: await uid(M), telegram_id: M, username: 'style_lab', name: 'Labroom', channel: 'style_lab_ch', status: 'published' }).returning();
+  const puts: { key: string; type: string }[] = [];
+  setBucket({ put: async (key, _data, type) => (puts.push({ key, type }), `https://media.test/${key}`) });
+  const realRead = channelReader.read;
+  const logo = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#e4572e' } }).jpeg().toBuffer();
+  channelReader.read = async (channel) => (channel === 'style_lab_ch' ? { title: 'Labroom', about: 'Научные мастер-классы', posts: ['Хеллоуин в лаборатории'], avatar: logo } : null);
+  const page = async () => (await (await app.request(`/hosts/${host!.id}`)).json()) as HostItem;
+  try {
+    // Ключа Gemini в тестах нет: предлагаются цвета самого логотипа; аватар канала копируется в бакет.
+    const suggested = (await (await call(me, 'GET', '/me/host/style-suggestion')).json()) as HostStyleSuggestion;
+    assert.equal(suggested.tint_colors.length, 1);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(suggested.tint_colors[0]!.slice(i, i + 2), 16));
+    assert.ok(r! > 180 && g! < 140 && b! < 100, suggested.tint_colors[0]);
+    assert.ok(suggested.avatar_url!.startsWith(`https://media.test/hosts/${host!.id}/`));
+    assert.equal((await page()).tint_color, null, 'подбор ничего не сохраняет');
+
+    // Логотип — только из нашего бакета: свой файл загружают отдельно.
+    const bad = await call(me, 'PATCH', '/me/host', { avatar_url: 'https://evil.test/x.jpg' });
+    assert.deepEqual([bad.status, ((await bad.json()) as { error: string }).error], [400, 'bad_avatar_url']);
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#000' } }).png().toBuffer();
+    const upload = await app.request('/me/host/media?type=photo', { method: 'POST', headers: { authorization: me, 'content-type': 'image/png' }, body: new Uint8Array(png) });
+    const uploaded = (await upload.json()) as OutgoingMedia;
+    assert.deepEqual([upload.status, uploaded.mime_type, puts.at(-1)!.key.startsWith(`hosts/${host!.id}/`)], [200, 'image/jpeg', true]);
+
+    // Сохранить: короткий цвет разворачивается; бонус за отзыв не трогается; страница показывает цвет и логотип.
+    const saved = await call(me, 'PATCH', '/me/host', { tint_color: '#F60', avatar_url: uploaded.url });
+    assert.deepEqual(await saved.json(), { host_id: host!.id, feedback_bonus: null, tint_color: '#ff6600', avatar_url: uploaded.url, feedback_url: (await page()).feedback_url } satisfies HostSelf);
+    assert.deepEqual([(await page()).tint_color, (await page()).photo_url], ['#ff6600', uploaded.url]);
+    assert.equal((await call(me, 'PATCH', '/me/host', { tint_color: 'red' })).status, 400);
+
+    // То же через MCP: убрать цвет — вернётся цвет темы.
+    const token = `Bearer ${await issueToken(db, await uid(M))}`;
+    assert.equal((await mcpCall(token, 'hosts_update_self', { tint_color: null })).body.tint_color, null);
+    assert.equal((await mcpCall(token, 'hosts_get_style_suggestion', {})).body.avatar_url.startsWith('https://media.test/'), true);
+
+    // Не организатору — отказ; без канала подбирать не из чего.
+    assert.equal((await call(tma(G, `P${G}`), 'GET', '/me/host/style-suggestion')).status, 403);
+    const admin = tma(70, 'Админ');
+    await db.update(hosts).set({ channel: null }).where(eq(hosts.id, host!.id));
+    assert.equal((await call(admin, 'GET', `/admin/hosts/${host!.id}/style-suggestion`)).status, 409);
+    await db.update(hosts).set({ channel: 'style_lab_ch' }).where(eq(hosts.id, host!.id));
+
+    // Команда подбирает и ставит стиль за организатора, который ещё не вошёл (пилот).
+    const forHost = (await (await call(admin, 'GET', `/admin/hosts/${host!.id}/style-suggestion`)).json()) as HostStyleSuggestion;
+    const edited = await call(admin, 'PATCH', `/admin/hosts/${host!.id}`, { tint_color: forHost.tint_colors[0], avatar_url: forHost.avatar_url });
+    assert.deepEqual([edited.status, (await page()).tint_color, (await page()).photo_url], [200, forHost.tint_colors[0], forHost.avatar_url]);
+    assert.equal((await call(admin, 'PATCH', `/admin/hosts/${host!.id}`, { avatar_url: 'https://evil.test/x.jpg' })).status, 400);
+  } finally {
+    channelReader.read = realRead;
+    setBucket(null);
+  }
+});
+
+test('стиль страницы: разбор открытой страницы канала', () => {
+  const html = `<meta property="og:title" content="Labroom &amp; Co"><meta property="og:image" content="https://cdn4.telesco.pe/file/a.jpg">
+    <div class="tgme_channel_info_description">Научные<br/>мастер-классы</div>
+    <div class="tgme_widget_message_text js-message_text" dir="auto"><div class="tgme_widget_message_text js-message_text" dir="auto">Хеллоуин <b>в лаборатории</b></div></div>
+    <div class="tgme_widget_message_text js-message_text" dir="auto">Фотоотчёт</div>`;
+  assert.deepEqual(parseChannelPage(html), { title: 'Labroom & Co', about: 'Научные\nмастер-классы', posts: ['Хеллоуин в лаборатории', 'Фотоотчёт'], avatar_url: 'https://cdn4.telesco.pe/file/a.jpg' });
+  assert.equal(parseChannelPage('<html></html>'), null);
+});
+
 test('парность: у каждого инструмента MCP есть маршрут REST и наоборот', async () => {
   const PAIRS: Record<string, string> = {
     collected_events_list: 'GET /collected-events',
@@ -3812,6 +3882,7 @@ test('парность: у каждого инструмента MCP есть м
     hosts_practices_signup: 'POST /hosts/:id/practices/signup',
     hosts_get_self: 'GET /me/host',
     hosts_update_self: 'PATCH /me/host',
+    hosts_get_style_suggestion: 'GET /me/host/style-suggestion',
     collected_events_claim: 'POST /collected-events/:id/claim',
     collected_events_signup: 'POST /collected-events/:id/signup',
     topics_list: 'GET /topics',
@@ -3844,7 +3915,7 @@ test('парность: у каждого инструмента MCP есть м
     'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /internal/host-search-done', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
     'POST /collected-events/:id/visit', 'POST /events/:id/visit',
-    'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media', 'POST /admin/blasts/media',
+    'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media', 'POST /admin/blasts/media', 'POST /me/host/media',
   ];
 
   settings.adminIds = [70];

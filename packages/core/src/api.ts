@@ -173,10 +173,33 @@ export interface CollectedHost {
   summary: string | null; // сводка ИИ по каналу и «о себе»
   channel_url: string | null;
   instagram_handle: string | null; // ник в Instagram без @, как у Host в Luma: страница — instagram.com/<ник>
-  photo_url: string; // аватарка прямо с серверов Telegram, у себя не храним; если фото нет или оно скрыто — по адресу 404
+  photo_url: string; // логотип из стиля страницы, иначе аватарка прямо с серверов Telegram (у себя не храним; нет фото — по адресу 404)
+  tint_color: string | null; // акцентный цвет страницы #rrggbb (стиль страницы), как в Luma; null — цвет темы
   confirmed: boolean; // человек вошёл в Ясвами; иначе профиль собран без его участия
   /** Фото сообщества: последние картинки из канала (800px), лежат в нашем бакете (ADR-0006); новые сверху. `source_url` — публикация, из которой взято фото. */
   photos: { url: string; source_url: string }[];
+}
+
+/** #rgb и #rrggbb (с # или без) → #rrggbb в нижнем регистре; альфа отбрасывается, как у `tint_color` в Luma. */
+export function normalHex(value: string): string {
+  const hex = value.trim().replace(/^#/, '').toLowerCase();
+  const full = hex.length === 3 || hex.length === 4 ? [...hex.slice(0, 3)].map((c) => c + c).join('') : hex.slice(0, 6);
+  return `#${full}`;
+}
+/** Акцентный цвет страницы организатора — `tint_color` календаря в Luma. */
+export const tintColor = z.string().trim().regex(/^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i, 'hex color').transform(normalHex);
+export const TINT_COLOR_HELP = "Accent color of the organizer's page as a hex code like `#bb2dc7`: buttons and the header gradient take it. null — the default colors";
+/** Логотип организатора: только файл из нашего бакета (загрузка `POST /me/host/media` или подбор стиля). */
+export const hostAvatarUrl = z.url().max(500);
+export const AVATAR_URL_HELP = 'Logo of the organizer shown instead of their Telegram photo: a URL from the style suggestion or an upload — only files in our storage are accepted. null — the Telegram photo';
+
+/**
+ * Что ИИ предлагает для стиля страницы по Telegram-каналу организатора: акцентные цвета, лучший первым, и аватар канала,
+ * уже скопированный в наш бакет (null — у канала нет аватара или бакета нет). Ничего не сохраняет. В Luma такого нет.
+ */
+export interface HostStyleSuggestion {
+  tint_colors: string[];
+  avatar_url: string | null;
 }
 
 /** Публикация, из которой взято фото сообщества: источник `telegram:<канал>/<публикация>` → ссылка t.me. */

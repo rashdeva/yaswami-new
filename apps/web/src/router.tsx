@@ -26,6 +26,7 @@ import { ProductScreen } from './screens/ProductScreen.tsx';
 import { ProductsScreen } from './screens/ProductsScreen.tsx';
 import { ProfileScreen } from './screens/ProfileScreen.tsx';
 import { SettingsScreen } from './screens/SettingsScreen.tsx';
+import { StyleScreen } from './screens/StyleScreen.tsx';
 import { PeopleScreen } from './screens/PeopleScreen.tsx';
 import { ServiceGroupScreen } from './screens/ServiceGroupScreen.tsx';
 import { ShelfScreen } from './screens/ShelfScreen.tsx';
@@ -323,6 +324,7 @@ function ProfilePage() {
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
       onPeople={me && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
+      onStyle={() => void navigate({ to: '/my/style' })}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
       {me && <MyEvents />}
@@ -341,6 +343,16 @@ function SettingsPage() {
   return <SettingsScreen authed={!!me} host={!!me?.host_id || canCreate} onLogin={!me && canLogin ? () => startLogin('/my/settings') : null} onLogout={logout} onBack={onBack} />;
 }
 const settingsRoute = createRoute({ getParentRoute: () => app, path: '/my/settings', component: SettingsPage });
+
+/** Стиль своей страницы — организатору; остальным адрес ведёт в профиль. */
+function StylePage() {
+  const { me, city } = useSession();
+  const { onBack } = useShell();
+  if (me === undefined) return <Spinner />;
+  if (!me?.host_id) return <Navigate to="/my" replace />;
+  return <StyleScreen hostId={me.host_id} city={city} onBack={onBack} />;
+}
+const styleRoute = createRoute({ getParentRoute: () => app, path: '/my/style', component: StylePage });
 
 /** Поиск людей — любому вошедшему с возможностью people_search; остальным адрес ведёт в «Мои». */
 function PeoplePage() {
@@ -387,7 +399,7 @@ const edit = createRoute({ getParentRoute: () => personal, path: '/events/$id/ed
 const editSection = createRoute({ getParentRoute: () => personal, path: '/events/$id/edit/$section', component: () => <EditPage {...editSection.useParams()} /> });
 
 export const router = createRouter({
-  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, personal.addChildren([people, create, event, edit, editSection])])]),
+  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, styleRoute, personal.addChildren([people, create, event, edit, editSection])])]),
   defaultNotFoundComponent: () => <Navigate to="/" replace />, // незнакомый адрес — на витрину
 });
 

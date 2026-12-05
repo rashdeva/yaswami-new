@@ -1,7 +1,7 @@
 // Операции команды над всем сервисом (`admin_*` в MCP, `/admin/*` в REST) и журнал этих действий: формы входа и ответа.
 import * as z from 'zod';
 import type { AdminCollectedEvent, EventView, Practice } from './api.ts';
-import { cityId, dateTime, EventCreateInput, EventUpdateInput, PRACTICE_FORMATS, PRACTICE_STATUSES, SERVICE_CATEGORY_SLUGS, timeZone } from './api.ts';
+import { AVATAR_URL_HELP, cityId, dateTime, hostAvatarUrl, TINT_COLOR_HELP, tintColor, EventCreateInput, EventUpdateInput, PRACTICE_FORMATS, PRACTICE_STATUSES, SERVICE_CATEGORY_SLUGS, timeZone } from './api.ts';
 import type { Event, Guest, User } from './schema.ts';
 import { City, Feature, RsvpStatus, User as UserSchema } from './schema.ts';
 import { CAPTION_MAX, OutgoingMedia } from './inbox.ts';
@@ -139,6 +139,8 @@ export interface Host {
   summary: string | null;
   status: HostStatus;
   feedback_bonus: string | null; // что мастер обещает гостю за отзыв; пишет сам мастер (hosts_update_self), команда может убрать
+  tint_color: string | null; // акцентный цвет страницы #rrggbb, как в Luma; null — цвет темы
+  avatar_url: string | null; // логотип в нашем бакете; null — аватарка из Telegram
   offer_url: string | null; // сообщение в чате, из которого сборщик взял мастера: по нему модератор сверяет Practice
   photos: { source: string; url: string }[]; // фото сообщества в бакете (ADR-0006), новые сверху; source — telegram:<канал>/<публикация>
   photos_checked_at: Date | null;
@@ -195,6 +197,8 @@ export const HostUpdateInput = z
     summary: text(2000).nullable(),
     city_id: cityId,
     feedback_bonus: text(120).min(1).nullable().describe('What the organizer promises a guest for feedback, written by the organizer; null removes it'),
+    tint_color: tintColor.nullable().describe(TINT_COLOR_HELP),
+    avatar_url: hostAvatarUrl.nullable().describe(AVATAR_URL_HELP),
     status: z.enum(HOST_STATUSES).describe('rejected — hide the organizer with all events and practices; published — checked by the team. Each practice is moderated by its own status'),
     // Список целиком: чего в нём нет — удалено вместе с записями на неё. Practice с `id` правится на месте, без `id` — добавляется.
     practices: z.array(PracticeInput).max(30)

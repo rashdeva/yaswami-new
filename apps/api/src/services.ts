@@ -604,7 +604,7 @@ export async function getCollectedEvent(db: Db, slug: string, anyStatus = false)
 type HostRecord = typeof hosts.$inferSelect;
 const hostCard = (h: HostRecord): Omit<CollectedHost, 'photos'> => ({
   id: h.id, name: h.name, summary: h.summary, channel_url: h.channel && `https://t.me/${h.channel}`, instagram_handle: h.instagram_handle,
-  photo_url: `https://t.me/i/userpic/320/${h.username}.jpg`, confirmed: h.user_id !== null,
+  photo_url: h.avatar_url ?? `https://t.me/i/userpic/320/${h.username}.jpg`, tint_color: h.tint_color, confirmed: h.user_id !== null,
 });
 /** Фото сообщества, новые сверху; лежат в бакете. Источник — telegram:<канал>/<публикация>: из него же ссылка на публикацию. */
 const hostPhotos = (h: HostRecord): CollectedHost['photos'] =>

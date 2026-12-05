@@ -2,7 +2,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Host, HostUpdateInput as Input, Wire } from '@yaswami/core';
 import { collectedWhen, hostPhotoSourceUrl, HostUpdateInput, INBOX_STAGES, OTHER_TOPIC, PRACTICE_STATUSES, TOPIC_GUIDES } from '@yaswami/core';
-import { BanIcon, CheckIcon, MessagesSquareIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { BanIcon, CheckIcon, MessagesSquareIcon, PlusIcon, SparklesIcon, Trash2Icon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { CityField } from '@/components/City';
@@ -18,7 +18,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Separator } from '@/components/ui/separator';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item';
 import { useCollectedEvents } from '@/hooks/useCollectedEvents';
-import { useHost, useHostActions } from '@/hooks/useHosts';
+import { useHost, useHostActions, useHostStyleSuggestion } from '@/hooks/useHosts';
 import { useOverview } from '@/hooks/useOverview';
 import { COLLECTED_LABELS, HOST_LABELS, hostEvents, PRACTICE_LABELS } from '@/lib/catalog';
 
@@ -82,6 +82,8 @@ export function HostScreen({ id, onOpen, onDeleted }: { id: string; onOpen: (con
           <SaveBar form={form} />
         </form>
       </Section>
+
+      <HostStyle host={h} update={update} />
 
       <Section title={<>Услуги <Badge variant="secondary">{h.practices.length}</Badge></>} description="Что мастер ведёт без даты. Во вкладке «Услуги» приложения видны только одобренные услуги из наших тем; решения по новым — в «Каталоге».">
         {h.offer_url && <Hint>Из сообщения: <ExternalLink href={h.offer_url}>{h.offer_url.replace('https://', '')}</ExternalLink>. Сверь, что это сам мастер и его занятия.</Hint>}
@@ -152,5 +154,38 @@ export function HostScreen({ id, onOpen, onDeleted }: { id: string; onOpen: (con
 
       <History entity="host" id={id} />
     </Page>
+  );
+}
+
+/**
+ * Стиль страницы организатора: акцентный цвет и логотип. «Подобрать по каналу» предлагает цвета по логотипу и публикациям
+ * канала и сам логотип; нажатие на вариант сразу сохраняет его (отменяется через историю).
+ */
+function HostStyle({ host, update }: { host: Wire<Host>; update: (input: Input) => void }) {
+  const suggestion = useHostStyleSuggestion(host.id);
+  const s = suggestion.data;
+  return (
+    <Section title="Стиль страницы" description="Цвет кнопок и шапки и логотип на странице организатора в приложении. Без цвета — цвет темы, без логотипа — аватарка из Telegram.">
+      <div className="flex flex-wrap items-center gap-3">
+        {host.avatar_url ? <img src={host.avatar_url} alt="" className="size-12 rounded-full object-cover" /> : <Hint>Логотипа нет</Hint>}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="color" value={host.tint_color ?? '#007aff'} onChange={(e) => update({ tint_color: e.target.value })} className="size-9 cursor-pointer rounded" aria-label="Акцентный цвет" />
+          {host.tint_color ?? 'цвет темы'}
+        </label>
+        {host.tint_color && <Button size="sm" variant="outline" onClick={() => update({ tint_color: null })}>Без цвета</Button>}
+        {host.avatar_url && <Button size="sm" variant="outline" onClick={() => update({ avatar_url: null })}>Без логотипа</Button>}
+        {host.channel && <Button size="sm" variant="outline" disabled={suggestion.isPending} onClick={() => suggestion.mutate()}><SparklesIcon />{suggestion.isPending ? 'Смотрим канал…' : 'Подобрать по каналу'}</Button>}
+      </div>
+      {suggestion.error && <Hint>{suggestion.error.message}</Hint>}
+      {s && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {s.tint_colors.map((c) => (
+            <Button key={c} size="sm" variant="outline" onClick={() => update({ tint_color: c })}><span className="size-4 rounded-full" style={{ background: c }} />{c}</Button>
+          ))}
+          {s.avatar_url && <Button size="sm" variant="outline" onClick={() => update({ avatar_url: s.avatar_url })}><img src={s.avatar_url} alt="" className="size-5 rounded-full" />Логотип канала</Button>}
+          {!s.tint_colors.length && !s.avatar_url && <Hint>В канале не нашлось ни логотипа, ни цветов.</Hint>}
+        </div>
+      )}
+    </Section>
   );
 }
