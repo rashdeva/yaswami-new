@@ -80,6 +80,9 @@ export function dayLabel(wall: string): string {
 }
 
 /** «1 услуга», «3 услуги», «14 услуг». */
+/** Подпись места в шапке события: вместо ссылки, которую организатор вписал местом, — «На карте». */
+export const placeLabel = (where: string) => (/^https?:\/\//.test(where.trim()) ? 'На карте' : where);
+
 export function servicesCount(n: number): string {
   const d = n % 10, h = n % 100;
   return `${n} ${d === 1 && h !== 11 ? 'услуга' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'услуги' : 'услуг'}`;

@@ -1,10 +1,16 @@
 import type { SearchEntry, Wire } from '@yaswami/core';
-import { collectedPath, collectedTime, topicIcon, topicSlug } from '@yaswami/core';
+import { collapseRepeats, collectedPath, collectedTime, repeatOf, topicIcon, topicSlug } from '@yaswami/core';
 import { dayLabel } from '../format.ts';
 import { searchSections } from '../services.ts';
 import { EventRow } from './EventRow.tsx';
 import { ProductCard } from './ProductCard.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
+
+/** Поиск сортирует по совпадению, а не по дате: в серии показываем ближайшее проведение, остальные — в «ещё». */
+const nearest = <T extends { starts_at: string }>({ event, later }: { event: T; later: T[] }) => {
+  const [first, ...rest] = [event, ...later].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  return { event: first!, later: rest };
+};
 
 const TITLES: Record<SearchEntry['type'], string> = { practice: 'Услуги', event: 'События', product: 'Товары' };
 
@@ -26,36 +32,44 @@ export function SearchResults({ ready, entries, failed, first, onOpen }: Props) 
   if (!entries.length) return <div className="state"><b>🌿</b><p>Ничего не нашлось. Попробуйте другое слово.</p></div>;
   return (
     <>
-      {searchSections(entries, first).map(({ type, entries: list }) => (
-        <section key={type}>
-          <h2 className="cap">{TITLES[type]} · {list.length}</h2>
-          {type === 'practice' ? (
-            <div className="group">
-              {list.map((entry) => entry.type === 'practice' && (
-                <ServiceRow key={entry.practice.id} practice={entry.practice} host={entry.host} onOpen={() => onOpen(entry)} />
-              ))}
-            </div>
-          ) : (
-            <div className="feed">
-              {list.map((entry) => entry.type === 'event' ? (
-                <EventRow
-                  key={entry.event.id}
-                  href={collectedPath(entry.event.id)}
-                  time={[dayLabel(entry.event.starts_at), collectedTime(entry.event.starts_at)].filter(Boolean).join(', ')}
-                  title={entry.event.title}
-                  sub={[entry.event.place, entry.event.price].filter(Boolean).join(' · ')}
-                  cover_url={entry.event.cover_url}
-                  icon={topicIcon(entry.event.topic)}
-                  topic={topicSlug(entry.event.topic)}
-                  onOpen={() => onOpen(entry)}
-                />
-              ) : entry.type === 'product' && (
-                <ProductCard key={entry.product.id} product={entry.product} row onOpen={() => onOpen(entry)} />
-              ))}
-            </div>
-          )}
-        </section>
-      ))}
+      {searchSections(entries, first).map(({ type, entries: list }) => {
+        // Повторы регулярного занятия — одной находкой: ближайшее проведение и «ещё N дат», как на витрине.
+        const events = type === 'event' ? collapseRepeats(list.flatMap((e) => (e.type === 'event' ? [e] : [])).map((e) => ({ ...e.event, entry: e }))).map(nearest) : [];
+        return (
+          <section key={type}>
+            <h2 className="cap">{TITLES[type]} · {type === 'event' ? events.length : list.length}</h2>
+            {type === 'practice' ? (
+              <div className="group">
+                {list.map((entry) => entry.type === 'practice' && (
+                  <ServiceRow key={entry.practice.id} practice={entry.practice} host={entry.host} onOpen={() => onOpen(entry)} />
+                ))}
+              </div>
+            ) : type === 'event' ? (
+              <div className="feed">
+                {events.map(({ event: e, later }) => (
+                  <EventRow
+                    key={e.id} repeat={repeatOf({ event: e, later })}
+                    href={collectedPath(e.id)}
+                    time={[dayLabel(e.starts_at), collectedTime(e.starts_at)].filter(Boolean).join(', ')}
+                    title={e.title}
+                    sub={[e.place, e.price].filter(Boolean).join(' · ')}
+                    cover_url={e.cover_url}
+                    icon={topicIcon(e.topic)}
+                    topic={topicSlug(e.topic)}
+                    onOpen={() => onOpen(e.entry)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="feed">
+                {list.map((entry) => entry.type === 'product' && (
+                  <ProductCard key={entry.product.id} product={entry.product} row onOpen={() => onOpen(entry)} />
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
     </>
   );
 }

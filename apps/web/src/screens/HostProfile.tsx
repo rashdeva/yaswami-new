@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CollectedEventItem, HostItem, ProductItem } from '@yaswami/core';
-import { collectedBadges, collectedPath, collectedTime, topicIcon, topicSlug } from '@yaswami/core';
+import { collapseRepeats, collectedBadges, collectedPath, collectedTime, repeatOf, topicIcon, topicSlug } from '@yaswami/core';
 import { EventRow } from '../components/EventRow.tsx';
 import { MediaViewer } from '../components/MediaViewer.tsx';
 import { PracticeRow } from '../components/PracticeRow.tsx';
@@ -80,8 +80,8 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
         <>
           <h2>Ближайшие события</h2>
           <div className="feed">
-            {host.events.map((e) => (
-              <EventRow key={e.id} href={collectedPath(e.id)} time={collectedTime(e.starts_at)} title={e.title}
+            {collapseRepeats(host.events).map(({ event: e, later }) => (
+              <EventRow key={e.id} repeat={repeatOf({ event: e, later })} href={collectedPath(e.id)} time={collectedTime(e.starts_at)} title={e.title}
                 sub={[dayLabel(e.starts_at), e.place, e.price].filter(Boolean).join(' · ')} cover_url={e.cover_url} icon={topicIcon(e.topic)}
                 topic={topicSlug(e.topic)} badges={collectedBadges(e)} onOpen={() => onOpenEvent(e)} />
             ))}

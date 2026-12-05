@@ -87,7 +87,9 @@ export async function signInWith(
       }).returning();
       await tx.insert(userIdentities).values({ provider, subject, user_id: user!.id });
       const start_param = arrival?.start_param?.slice(0, 128) || null; // Telegram пускает до 64 знаков; длиннее — не от него
-      await tx.insert(userActivity).values({ user_id: user!.id, joined_via: arrival?.joined_via ?? null, start_param, last_seen_at: new Date() });
+      // Время прихода — по часам приложения: лента активности ставит его рядом с записями и заходами (см. visitEvent).
+      const now = new Date();
+      await tx.insert(userActivity).values({ user_id: user!.id, joined_via: arrival?.joined_via ?? null, start_param, last_seen_at: now, created_at: now });
       return user!;
     });
   } catch (e) {

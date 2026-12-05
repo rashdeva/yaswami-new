@@ -6,7 +6,7 @@ import { hostLink } from '../format.ts';
 import { useHost } from '../hooks/useHosts.ts';
 import { useScrolledPast } from '../hooks/useScrolledPast.ts';
 import { useViewed } from '../hooks/useViewed.ts';
-import { shareLink } from '../share.ts';
+import { shareHost } from '../share.ts';
 import { openExternal } from '../tg.ts';
 import { HostProfile } from './HostProfile.tsx';
 
@@ -76,7 +76,7 @@ export function HostScreen({ id, city, onOpenEvent, onOpenProduct, onBack, own, 
     <>
       <HostProfile host={host} loaded={loaded} city={city} own={own} events onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
         back={onBack && <button className="back" onClick={onBack}>← Назад</button>}
-        tools={<HeroButton icon="share" label="Поделиться" onClick={() => shareLink(hostLink(id), `${host.name} — ${city}`, toast)} />}
+        tools={<HeroButton icon="share" label="Поделиться" onClick={() => shareHost(id, hostLink(id), `${host.name} — ${city}`, toast)} />}
         acts={<div className="acts" ref={watch}>{actions}</div>} />
 
       <div className="main" data-off={!barShown || undefined} inert={!barShown}><div>{actions}</div></div>

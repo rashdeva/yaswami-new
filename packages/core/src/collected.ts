@@ -14,10 +14,12 @@ export const collectedDayKey = (iso: string) => iso.slice(0, 10);
 export const collectedDay = (iso: string) => part(iso, { weekday: 'long', day: 'numeric', month: 'long' });
 /** «19:00»; пусто, если время в анонсе не указано (сборщик записывает такие события на 00:00). */
 export const collectedTime = (iso: string) => (iso.slice(11, 16) === '00:00' ? '' : iso.slice(11, 16));
+/** «пт, 14 ноября». */
+export const collectedShortDay = (iso: string) => part(iso, { weekday: 'short', day: 'numeric', month: 'long' });
 /** «пт, 14 ноября, 19:00». */
 export function collectedWhen(iso: string): string {
   const time = collectedTime(iso);
-  return part(iso, { weekday: 'short', day: 'numeric', month: 'long' }) + (time && `, ${time}`);
+  return collectedShortDay(iso) + (time && `, ${time}`);
 }
 
 /**
@@ -190,3 +192,68 @@ export function extractedOf(row: ExternalColumns & Pick<Event, 'timezone'>): Col
 /** Несут ли два события из анонсов одно и то же: сравниваем то, что ляжет в колонки, а не запись ИИ буква в букву. */
 export const sameExtracted = (a: CollectedEvent, b: CollectedEvent): boolean =>
   JSON.stringify(externalEventColumns(a)) === JSON.stringify(externalEventColumns(b));
+
+/**
+ * Регулярное занятие (ADR-0015) приходит отдельным событием на каждую дату. Чтобы витрина не пестрела одним и тем же,
+ * повторы складываются в одну карточку — ближайшее проведение, остальные в `later`. Повтор — тот же канал (начало id
+ * `<канал>-<публикация>-<номер>`) и то же название. Порядок — по первому появлению, как во входном списке.
+ * ponytail: ключ по названию — переименованное на неделе занятие станет второй карточкой; хватит, пока в API нет Host у события.
+ */
+export function collapseRepeats<T extends Pick<CollectedEventItem, 'id' | 'title'>>(events: T[]): { event: T; later: T[] }[] {
+  const groups = new Map<string, { event: T; later: T[] }>();
+  for (const e of events) {
+    const n = e.id.lastIndexOf('-');
+    const p = e.id.lastIndexOf('-', n - 1);
+    const key = `${e.id.slice(0, p > 0 ? p : n)}|${e.title.trim().toLowerCase()}`;
+    const group = groups.get(key);
+    if (group) group.later.push(e);
+    else groups.set(key, { event: e, later: [] });
+  }
+  return [...groups.values()];
+}
+
+/** Серия одного события среди событий города (`pool`, повторы id не страшны): само событие и остальные его проведения. */
+export function repeatsIn<T extends Pick<CollectedEventItem, 'id' | 'title'>>(event: T, pool: T[]): { event: T; later: T[] } {
+  const seen = new Set([event.id]);
+  return collapseRepeats([event, ...pool.filter((e) => !seen.has(e.id) && !!seen.add(e.id))])[0]!;
+}
+
+const SHORT_DAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const shortDay = (d: number) => SHORT_DAYS[d]![0]!.toUpperCase() + SHORT_DAYS[d]!.slice(1);
+const fromMonday = (a: number, b: number) => ((a + 6) % 7) - ((b + 6) % 7);
+type Repeats = { event: Pick<CollectedEventItem, 'starts_at'>; later: Pick<CollectedEventItem, 'starts_at'>[] };
+
+/**
+ * Пометка серии на карточке: «Ср, Сб · ещё 6» и сколько всего дат (для стопки обложек «×7»). null — повторов нет.
+ * Дни — по «настенному» времени всех проведений, с понедельника.
+ */
+export function repeatOf(group: Repeats): { label: string; count: number } | null {
+  const n = group.later.length;
+  if (!n) return null;
+  const days = [...new Set([group.event, ...group.later].map((e) => wallClock(e.starts_at).getUTCDay()))].sort(fromMonday);
+  return { label: `${days.length === 7 ? 'Каждый день' : days.map(shortDay).join(', ')} · ещё ${n}`, count: n + 1 };
+}
+
+/** «1 дата», «3 даты», «13 дат». */
+export function datesCount(n: number): string {
+  const d = n % 10, h = n % 100;
+  return `${n} ${d === 1 && h !== 11 ? 'дата' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'даты' : 'дат'}`;
+}
+
+/**
+ * Расписание регулярного занятия по его проведениям: строки «Пн, Чт — 09:00», дни с одинаковым временем вместе,
+ * с понедельника. Время не указано — пустая строка.
+ */
+export function repeatSchedule(dates: Pick<CollectedEventItem, 'starts_at'>[]): { days: string; time: string }[] {
+  const byDay = new Map<number, Set<string>>();
+  for (const e of dates) {
+    const day = wallClock(e.starts_at).getUTCDay();
+    byDay.set(day, (byDay.get(day) ?? new Set()).add(collectedTime(e.starts_at)));
+  }
+  const rows = new Map<string, number[]>();
+  for (const day of [...byDay.keys()].sort(fromMonday)) {
+    const time = [...byDay.get(day)!].sort().filter(Boolean).join(', ');
+    rows.set(time, [...(rows.get(time) ?? []), day]);
+  }
+  return [...rows].map(([time, days]) => ({ days: days.map(shortDay).join(', '), time }));
+}

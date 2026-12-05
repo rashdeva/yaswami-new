@@ -424,6 +424,15 @@ export function createStore(url) {
     /** Фото сообщества `[{ source, url }]`, новые сверху: файлы в бакете, в базе только адреса (ADR-0006). */
     savePhotos: (hostId, photos) => sql`update hosts set photos = ${sql.json(photos)} where id = ${hostId}`,
     photosChecked: (hostId) => sql`update hosts set photos_checked_at = now() where id = ${hostId}`,
+    /** Организаторы-люди, чей аватар не смотрели дольше `days` дней, кроме отклонённых. */
+    staleAvatars: (days, limit) => sql`
+      select id, username, telegram_id from hosts
+      where telegram_id is not null and status <> 'rejected'
+        and (photo_checked_at is null or photo_checked_at < now() - make_interval(days => ${days}))
+      order by photo_checked_at nulls first limit ${limit}`,
+    /** Аватар — адрес в бакете или null (фото убрали или скрыли); смотрели — сейчас. */
+    saveAvatar: (hostId, url) => sql`update hosts set photo_url = ${url}, photo_checked_at = now() where id = ${hostId}`,
+    avatarChecked: (hostId) => sql`update hosts set photo_checked_at = now() where id = ${hostId}`,
     /** Предстоящие события без полей «что это мне даст»: собраны до их появления. */
     withoutTopic: async () => (await sql`
       select e.external_id, e.announcement, c.name as city, ${sql.unsafe(EVENT_COLUMNS)} from events e join cities c on c.id = e.city_id

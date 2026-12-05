@@ -31,6 +31,8 @@ interface WebApp {
     getLocation(cb: (data: { latitude: number; longitude: number } | null) => void): void;
     openSettings(): void;
   };
+  /** Отправить в выбранный чат сообщение, которое бот подготовил (Bot API 8.0, savePreparedInlineMessage). */
+  shareMessage?(id: string, cb?: (sent: boolean) => void): void;
   openTelegramLink(url: string): void;
   openLink(url: string): void;
   BackButton: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void };

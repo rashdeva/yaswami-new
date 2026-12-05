@@ -322,6 +322,13 @@ export type SearchEntry =
   | { type: 'product'; product: ProductItem };
 export interface SearchResult { entries: SearchEntry[] } // самые подходящие первыми
 
+/**
+ * Готовое сообщение для «Поделиться» в мини-приложении: карточка события (обложка или ролик, подпись, кнопка «Открыть»),
+ * которую бот сохранил для человека (Bot API `savePreparedInlineMessage`). Мини-приложение отдаёт `id` в
+ * `WebApp.shareMessage`, человек выбирает чат. Как `PreparedInlineMessage` в Bot API; в Luma такого нет.
+ */
+export interface PreparedShareMessage { id: string; expiration_date: number }
+
 /** Карточка собранного события для витрины. */
 export interface CollectedEventItem extends Omit<CollectedEvent, 'telegram_username' | 'whatsapp_phone' | 'instagram_username' | 'url'> {
   id: string; // годится для адреса страницы: <канал>-<публикация>-<номер события в ней>, из Instagram — ig.<публикация>-<номер>
@@ -335,6 +342,7 @@ export interface CollectedEventItem extends Omit<CollectedEvent, 'telegram_usern
   video_url?: string | null; // ролик-история 9:16 о событии; название и время накладывает страница, в самом ролике текста нет
   media?: CollectedMedia[]; // в Luma нет: фото и видео из публикации-источника, в порядке альбома
   popular?: boolean; // отклик заметно выше обычного для этого источника (popularIds)
+  host_photo_url?: string | null; // аватар организатора, как photo_url у CollectedHost, — и в списках, где hosts нет; в Luma такого поля нет. Фото скрыто — по адресу 404
 }
 
 /** Путь собранного события от разбора анонса до ленты; в ленте — только published. */

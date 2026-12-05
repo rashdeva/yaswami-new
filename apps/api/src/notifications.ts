@@ -35,7 +35,7 @@ export const eventUrl = (id: string) =>
 export const peopleUrl = () => (bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=people` : `${settings.publicUrl}/people`);
 
 /** «пт, 14 ноября, 19:00» по часовому поясу события; без времени, если оно не указано (00:00). */
-function when(event: Pick<Event, 'start_at' | 'timezone'>): string {
+export function when(event: Pick<Event, 'start_at' | 'timezone'>): string {
   const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('ru', { timeZone: event.timezone, ...options }).format(event.start_at);
   const time = part({ hour: '2-digit', minute: '2-digit' });
   return part({ weekday: 'short', day: 'numeric', month: 'long' }) + (time === '00:00' ? '' : `, ${time}`);

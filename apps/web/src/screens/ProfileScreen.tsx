@@ -9,7 +9,7 @@ import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
 import { useHost } from '../hooks/useHosts.ts';
 import { useViewed } from '../hooks/useViewed.ts';
-import { shareLink } from '../share.ts';
+import { shareHost } from '../share.ts';
 import { HostProfile } from './HostProfile.tsx';
 import { PeopleSearchCard } from '../components/PeopleSearchCard.tsx';
 
@@ -89,7 +89,7 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
-  const share = () => shareLink(hostLink(id), `${host.name} — ${city}`, toast);
+  const share = () => shareHost(id, hostLink(id), `${host.name} — ${city}`, toast);
   return (
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}

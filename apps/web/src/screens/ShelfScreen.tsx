@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import type { CollectedEventItem } from '@yaswami/core';
-import { collectedBadges, collectedDayKey, collectedPath, collectedTime, topicIcon, topicSlug } from '@yaswami/core';
+import { collapseRepeats, collectedBadges, collectedDayKey, collectedPath, collectedTime, repeatOf, repeatsIn, topicIcon, topicSlug } from '@yaswami/core';
 import { EventRow } from '../components/EventRow.tsx';
 import { dayLabel, eventsCount } from '../format.ts';
 import { useShelf } from '../hooks/useShowcase.ts';
+import { useCollectedFeed } from '../hooks/useCollectedFeed.ts';
 
 interface Props {
   id: string;
@@ -16,6 +17,7 @@ interface Props {
 /** Полка витрины целиком: её события по дням. Шапка — в цвет темы полки, как у события. */
 export function ShelfScreen({ id, onBack, onOpen, onGone }: Props) {
   const { shelf, loading, failed } = useShelf(id);
+  const pool = useCollectedFeed().items ?? []; // даты серии — по всем событиям города, на полке их лишь часть
   // shelf_opened шлёт кнопка «Все» на витрине (с местом и автором полки): второй раз здесь не считаем.
   useEffect(() => { if (shelf) document.title = `${shelf.title} — Я с вами`; }, [shelf]);
   useEffect(() => { if (!loading && !failed && !shelf) onGone(); }, [loading, failed, shelf, onGone]);
@@ -23,11 +25,12 @@ export function ShelfScreen({ id, onBack, onOpen, onGone }: Props) {
   if (failed) return <div className="state"><b>🌧</b><p>{failed.message}</p></div>;
   if (!shelf) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
 
-  const days: CollectedEventItem[][] = [];
-  for (const e of shelf.events) {
+  // Повторы регулярного занятия — одной карточкой в день ближайшего проведения (collapseRepeats).
+  const days: { event: CollectedEventItem; later: CollectedEventItem[] }[][] = [];
+  for (const group of collapseRepeats(shelf.events)) {
     const last = days.at(-1);
-    if (last && collectedDayKey(last[0]!.starts_at) === collectedDayKey(e.starts_at)) last.push(e);
-    else days.push([e]);
+    if (last && collectedDayKey(last[0]!.event.starts_at) === collectedDayKey(group.event.starts_at)) last.push(group);
+    else days.push([group]);
   }
   return (
     <>
@@ -38,12 +41,12 @@ export function ShelfScreen({ id, onBack, onOpen, onGone }: Props) {
         <h1>{shelf.title}</h1>
       </div>
       {days.map((list) => (
-        <section key={collectedDayKey(list[0]!.starts_at)}>
-          <h2 className="cap">{dayLabel(list[0]!.starts_at)}</h2>
+        <section key={collectedDayKey(list[0]!.event.starts_at)}>
+          <h2 className="cap">{dayLabel(list[0]!.event.starts_at)}</h2>
           <div className="feed">
-            {list.map((e) => (
+            {list.map(({ event: e, later }) => (
               <EventRow
-                key={e.id}
+                key={e.id} repeat={repeatOf(repeatsIn(e, [...later, ...pool]))}
                 href={collectedPath(e.id)}
                 time={collectedTime(e.starts_at)}
                 title={e.title}

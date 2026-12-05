@@ -142,6 +142,8 @@ export interface Host {
   offer_url: string | null; // сообщение в чате, из которого сборщик взял мастера: по нему модератор сверяет Practice
   photos: { source: string; url: string }[]; // фото сообщества в бакете (ADR-0006), новые сверху; source — telegram:<канал>/<публикация>
   photos_checked_at: Date | null;
+  photo_url: string | null; // аватар в нашем бакете; null — сборщик ещё не сохранил, показываем t.me
+  photo_checked_at: Date | null; // когда сборщик последний раз смотрел аватар
   profiled_at: Date | null; // когда сборщик последний раз смотрел профиль в Telegram
   created_at: Date;
 }
