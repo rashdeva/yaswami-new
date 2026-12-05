@@ -1,6 +1,6 @@
 // Все маршруты приложения. Страница здесь — тонкая связка: берёт адрес, вход и общие вещи layout и раздаёт экрану.
 import { useCallback, useState } from 'react';
-import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, useNavigate } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet, redirect, useCanGoBack, useNavigate } from '@tanstack/react-router';
 import type { SearchEntry, Wire } from '@yaswami/core';
 import { startHostId } from '@yaswami/core';
 import { App, Claims, useClaim, useClaimMany, useLogout, useShell } from './App.tsx';
@@ -370,6 +370,7 @@ const event = createRoute({ getParentRoute: () => personal, path: '/events/$id',
 
 function EditPage({ id, section }: { id: string; section?: string }) {
   const navigate = useNavigate();
+  const canGoBack = useCanGoBack();
   const { toast, onKind, onBack } = useShell();
   return (
     <EditScreen
@@ -380,7 +381,8 @@ function EditPage({ id, section }: { id: string; section?: string }) {
       onBack={onBack}
       onKind={onKind}
       toast={toast}
-      onSaved={() => void navigate({ to: '/events/$id/edit', params: { id } })}
+      // Раздел сохранён — обратно к правке тем же шагом «назад», что и кнопка: иначе «назад» с правки вернул бы в раздел.
+      onSaved={() => (section && canGoBack ? router.history.back() : void navigate({ to: '/events/$id/edit', params: { id } }))}
     />
   );
 }

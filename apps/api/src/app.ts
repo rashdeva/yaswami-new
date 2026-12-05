@@ -10,7 +10,7 @@ import {
   MEDIA_MAX_BYTES,
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, BlastCreateInput, BlastRecipientsInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
-  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
+  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostShareInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
@@ -123,7 +123,8 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   const shareMessages: Hono<Env> = new Hono<Env>()
     .post('/collected-events/:id/share', async (c) => c.json(await share.shareCollectedEvent(db, c.var.actor, c.req.param('id'))))
     .post('/events/:id/share', async (c) => c.json(await share.shareEvent(db, c.var.actor, c.req.param('id'))))
-    .post('/hosts/:id/share', async (c) => c.json(await share.shareHost(db, c.var.actor, c.req.param('id'))));
+    // без тела — обычная карточка профиля (так зовёт «Поделиться профилем»)
+    .post('/hosts/:id/share', async (c) => c.json(await share.shareHost(db, c.var.actor, c.req.param('id'), HostShareInput.parse(await c.req.json().catch(() => ({}))))));
   // Разовый поиск людей (host-searches.ts) — отдельным приложением: общая цепочка упёрлась в предел глубины типов.
   const runHostSearches: Hono<Env> = new Hono<Env>()
     .post('/', json(HostSearchRunInput), async (c) => c.json(await hs.runHostSearch(db, c.var.actor, c.req.valid('json')), 201));

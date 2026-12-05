@@ -485,6 +485,14 @@ test('собранные события: витрина без входа, за�
     sent.length = 0;
     assert.equal(((await (await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`)).json()) as { id: string }).id, 'prep2');
     assert.deepEqual(sent.map(([, b]) => [b.result.type, b.result.photo_url ?? b.result.input_message_content.message_text]), [['photo', ava], ['article', 'Анна']]);
+    // пост в свой канал: свой текст и подпись кнопки; на картинке аватар, даже когда есть фото сообщества
+    await db.update(hosts).set({ photos: [{ source: 'telegram:anna_yoga/1', url: 'https://media.x/channel.jpg' }] }).where(eq(hosts.id, anna!.id));
+    bot.call = async (method, body: any) => (sent.push([method, body]), { ok: true, result: { id: 'prep3', expiration_date: 1 } });
+    sent.length = 0;
+    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { text: 'Моё расписание', button_text: 'Расписание' })).status, 200);
+    const post = sent[0]![1] as any;
+    assert.deepEqual([post.result.photo_url, post.result.caption, post.result.reply_markup.inline_keyboard[0][0].text], [ava, 'Моё расписание', 'Расписание']);
+    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { button_text: 'x'.repeat(65) })).status, 400);
     // бот не смог — 503: фронт делится ссылкой, как раньше
     bot.call = async () => ({ ok: false, description: 'Bad Request' });
     assert.equal((await call(tma(20, 'Оля'), 'POST', '/collected-events/danangevent-1-0/share')).status, 503);

@@ -329,6 +329,16 @@ export interface SearchResult { entries: SearchEntry[] } // самые подх�
  */
 export interface PreparedShareMessage { id: string; expiration_date: number }
 
+/**
+ * Пост мастера в свой канал: свой текст и подпись кнопки, ведущей на его страницу. Без полей — обычная карточка профиля.
+ * Пределы — Telegram: подпись к фото 1024 символа, текст кнопки 64. В Luma такого нет.
+ */
+export const HostShareInput = z.object({
+  text: z.string().trim().min(1).max(1024).optional(),
+  button_text: z.string().trim().min(1).max(64).optional(),
+});
+export type HostShareInput = z.infer<typeof HostShareInput>;
+
 /** Карточка собранного события для витрины. */
 export interface CollectedEventItem extends Omit<CollectedEvent, 'telegram_username' | 'whatsapp_phone' | 'instagram_username' | 'url'> {
   id: string; // годится для адреса страницы: <канал>-<публикация>-<номер события в ней>, из Instagram — ig.<публикация>-<номер>
