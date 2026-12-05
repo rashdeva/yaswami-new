@@ -984,7 +984,7 @@ const ANNOUNCEMENT = 'Йога на пляже в субботу в 7 утра �
 const botMessage = (id: number, text: string, extra: object = {}) =>
   ({ update_id: 1, message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id, type: 'private' }, from: { id, first_name: 'Аня', username: `u${id}` }, text, ...extra } });
 
-test('«Поделиться» событием: карточка с ответами в чате, «Пойду» нажимает любой — и записан', async () => {
+test('«Поделиться» событием: ответы кнопками в самом сообщении, «Пойду» нажимает любой — и записан', async () => {
   const view = await newEvent(tma(9710, 'Ира'));
   const id = view.event.id;
   sent.length = 0;
@@ -992,12 +992,21 @@ test('«Поделиться» событием: карточка с ответ�
   try {
     bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: method === 'savePreparedInlineMessage' ? { id: 'p', expiration_date: 1 } : true });
     assert.equal((await call(tma(9710, 'Ира'), 'POST', `/events/${id}/share`)).status, 200);
-    const rows = sent[0]![1].result.reply_markup.inline_keyboard as { text: string; callback_data?: string; url?: string }[][];
-    // ответы — одним рядом, главная кнопка — одна внизу
-    assert.deepEqual(rows.map((r) => r.map((b) => b.text)), [['✅ Пойду', '🤔 Думаю', 'Не пойду'], ['Открыть в Ясвами']]);
+    const { result } = sent[0]![1];
+    // ответы — кнопками в самом rich-сообщении, под ним — одна главная кнопка
+    assert.deepEqual(result.reply_markup.inline_keyboard.map((r: { text: string }[]) => r.map((b) => b.text)), [['Открыть в Ясвами']]);
+    const html: string = result.input_message_content.rich_message.html;
+    assert.deepEqual([...html.matchAll(/<tg-button type="callback_data" data="[^"]+">([^<]+)<\/tg-button>/g)].map((m) => m[1]), ['✅ Пойду', '🤔 Думаю', 'Не пойду']);
+    const going = /data="([^"]+)">✅ Пойду/.exec(html)![1];
+    // rich-сообщение Telegram не принял — та же карточка без ответов, кнопка под ней по-прежнему одна
+    bot.call = async (method, body: any) => (sent.push([method, body]), body.result.input_message_content?.rich_message ? { ok: false, description: 'bad rich' } : { ok: true, result: { id: 'p2', expiration_date: 1 } });
+    sent.length = 0;
+    assert.equal(((await (await call(tma(9710, 'Ира'), 'POST', `/events/${id}/share`)).json()) as { id: string }).id, 'p2');
+    assert.deepEqual(sent.map(([, b]) => [b.result.type, b.result.reply_markup.inline_keyboard.length]), [['article', 1], ['article', 1]]);
+    bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: true });
     // нажал человек, которого у нас ещё нет: заводим и записываем
     sent.length = 0;
-    await handleUpdate(db, { update_id: 1, callback_query: { id: 'q', from: { id: 9711, first_name: 'Гость' }, data: rows[0]![0]!.callback_data } });
+    await handleUpdate(db, { update_id: 1, callback_query: { id: 'q', from: { id: 9711, first_name: 'Гость' }, data: going } });
     assert.deepEqual(sent.find(([m]) => m === 'answerCallbackQuery')?.[1].text, 'Записал: вы идёте');
     const guestView = (await (await call(tma(9711, 'Гость'), 'GET', `/events/${id}`)).json()) as EventView;
     assert.equal(guestView.guests.find((g) => g.is_me)?.approval_status, 'approved');
