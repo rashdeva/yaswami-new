@@ -1,13 +1,14 @@
 import { useTopics } from '../hooks/useTopics.ts';
 import { useEffect, useState } from 'react';
-import { collectedIsPast, collectedPath, collectedWhen, mapsUrl, topicIcon, topicSlug } from '@yaswami/core';
+import { collectedIsPast, collectedPath, collectedShortDay, collectedTime, collectedWhen, datesCount, mapsUrl, repeatSchedule, repeatsIn, topicIcon, topicSlug } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { startLogin } from '../api.ts';
 import { useCollectedEvent } from '../hooks/useCollectedEvent.ts';
+import { useCollectedFeed } from '../hooks/useCollectedFeed.ts';
 import { useCity } from '../hooks/useSession.ts';
 import { useScrolledPast } from '../hooks/useScrolledPast.ts';
 import { openExternal } from '../tg.ts';
-import { collectedLink } from '../format.ts';
+import { collectedLink, placeLabel } from '../format.ts';
 import { mediaLayout } from '../media.ts';
 import { useHeroVideo } from '../hooks/useHeroVideo.ts';
 import { MediaViewer } from '../components/MediaViewer.tsx';
@@ -29,15 +30,21 @@ interface Props {
   onOpenEvent: (eventId: string) => void;
   /** Организатор в «Участниках»: его страница. */
   onOpenHost: (hostId: string) => void;
+  /** Другое проведение того же регулярного занятия. */
+  onOpenDate: (id: string) => void;
   onBack: (() => void) | null;
   toast: (text: string) => void;
 }
 
 /** Событие, собранное из открытого канала. Записывает на него организатор: мы фиксируем намерение и ведём к нему. */
-export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpenEvent, onOpenHost, onBack, toast }: Props) {
+export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpenEvent, onOpenHost, onOpenDate, onBack, toast }: Props) {
   useTopics(); // иконки и цвета тем — из базы: перерисоваться, когда пришли
   const [claiming, setClaiming] = useState(false);
   const { event, failed, signUp: recordSignUp } = useCollectedEvent(id, authed, toast);
+  // Другие даты того же регулярного занятия (ADR-0015) — из витрины города, она обычно уже загружена.
+  const feed = useCollectedFeed().items ?? [];
+  const repeats = event ? repeatsIn(event, feed) : null;
+  const dates = repeats ? [repeats.event, ...repeats.later].sort((a, b) => a.starts_at.localeCompare(b.starts_at)) : [];
   // Город самого события, а не человека: в витрине есть и события соседних городов.
   const city = useCity().nameOf(event?.city_id ?? '');
   const [watch, barShown] = useScrolledPast();
@@ -120,14 +127,33 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
         {!cover && <img className="emo" src={topicIcon(event.topic)} alt="" />}
         <div className="sum">
           {past && <small>Событие прошло</small>}
+          {host && <HostByline name={host.name} photo_url={host.photo_url} onOpen={() => onOpenHost(host.id)} />}
           <h1>{event.title}</h1>
           <p className="when">{collectedWhen(event.starts_at)}</p>
-          <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {where || city}</a></p>
+          <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {placeLabel(where || city)}</a></p>
         </div>
         {actions && <div className="acts" ref={watch}>{actions}</div>}
       </div>
       <div className="ev-body">
 
+      {dates.length > 1 && (
+        <div className="group sched">
+          <div className="meta">
+            <div><span>🔁</span><b>Регулярное занятие</b></div>
+            {repeatSchedule(dates).map((r) => <div key={r.days} className="sched-row"><span>{r.days}</span><span>{r.time}</span></div>)}
+          </div>
+          <details>
+            <summary>Ещё {datesCount(dates.length - 1)}, до {collectedShortDay(dates.at(-1)!.starts_at)}</summary>
+            {dates.map((e) => e.id === id ? (
+              <div key={e.id} className="row now"><span>{collectedShortDay(e.starts_at)} · это занятие</span><span>{collectedTime(e.starts_at)}</span></div>
+            ) : (
+              <a key={e.id} className="row" href={collectedPath(e.id)} onClick={(click) => { if (click.metaKey || click.ctrlKey || click.shiftKey) return; click.preventDefault(); onOpenDate(e.id); }}>
+                <span>{collectedShortDay(e.starts_at)}</span><span>{collectedTime(e.starts_at)} ›</span>
+              </a>
+            ))}
+          </details>
+        </div>
+      )}
       {event.price && <div className="group"><div className="meta"><div><span>🎟</span><span>{event.price}</span></div></div></div>}
       {gallery.length > 0 && (
         <div className="media">
@@ -176,5 +202,20 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
 
       {actions && <div className="main" data-off={!barShown || undefined} inert={!barShown}><div>{actions}</div></div>}
     </>
+  );
+}
+
+/** «От кого» над названием: аватар и имя организатора, нажатие — его страница. Аватара нет — первая буква имени. */
+function HostByline({ name, photo_url, onOpen }: { name: string; photo_url: string; onOpen: () => void }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <button className="by" onClick={onOpen}>
+      {failed ? <span className="by-ava">{name[0]!.toUpperCase()}</span> : (
+        // Telegram на скрытое фото отвечает 404 или пустой картинкой 1×1 — и то и другое «аватара нет».
+        <img className="by-ava" src={photo_url} alt="" onError={() => setFailed(true)} onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); }} />
+      )}
+      <span>{name}</span>
+      <span aria-hidden="true">›</span>
+    </button>
   );
 }

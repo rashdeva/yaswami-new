@@ -335,6 +335,7 @@ export interface CollectedEventItem extends Omit<CollectedEvent, 'telegram_usern
   video_url?: string | null; // ролик-история 9:16 о событии; название и время накладывает страница, в самом ролике текста нет
   media?: CollectedMedia[]; // в Luma нет: фото и видео из публикации-источника, в порядке альбома
   popular?: boolean; // отклик заметно выше обычного для этого источника (popularIds)
+  host_photo_url?: string | null; // аватар организатора, как photo_url у CollectedHost, — и в списках, где hosts нет; в Luma такого поля нет. Фото скрыто — по адресу 404
 }
 
 /** Путь собранного события от разбора анонса до ленты; в ленте — только published. */

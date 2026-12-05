@@ -3,7 +3,7 @@ import { mapsUrl, type Event, type RsvpStatus } from '@yaswami/core';
 import { useEvent, useEventVisit } from '../hooks/useEvent.ts';
 import { useScrolledPast } from '../hooks/useScrolledPast.ts';
 import { useCity } from '../hooks/useSession.ts';
-import { eventLink, kindIcon, when } from '../format.ts';
+import { eventLink, kindIcon, placeLabel, when } from '../format.ts';
 import { haptic, openExternal } from '../tg.ts';
 import { shareEvent } from '../share.ts';
 import { About } from '../components/About.tsx';
@@ -134,7 +134,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
           {event.status !== 'published' && <small>{event.status === 'cancelled' ? 'Отменено' : 'Черновик'}</small>}
           <h1>{event.name}</h1>
           <p className="when">{when(event.start_at, event.timezone)}</p>
-          {where && <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {where}</a></p>}
+          {where && <p className="where"><a href={maps} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openExternal(maps); }}>📍 {placeLabel(where)}</a></p>}
         </div>
         <div className="acts" ref={watch}>{actions}</div>
       </div>

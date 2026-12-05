@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { CollectedEventItem } from '@yaswami/core';
-import { collectedBadges, collectedDayKey, collectedPath, collectedTime, directionBySlug, topicIcon, topicSlug } from '@yaswami/core';
+import { collapseRepeats, collectedBadges, collectedDayKey, collectedPath, collectedTime, directionBySlug, repeatOf, topicIcon, topicSlug } from '@yaswami/core';
 import { track } from '../analytics.ts';
 import { EventRow } from '../components/EventRow.tsx';
 import { dayLabel } from '../format.ts';
@@ -38,12 +38,12 @@ export function DirectionScreen({ slug, onBack, onOpen, onGone, empty }: Props) 
 
   const events = (items ?? []).filter((e) => e.topic && inside.includes(e.topic));
   const present = inside.filter((t) => events.some((e) => e.topic === t));
-  const days: CollectedEventItem[][] = [];
-  for (const e of events) {
-    if (topic && e.topic !== topic) continue;
+  // Повторы регулярного занятия — одной карточкой в день ближайшего проведения (collapseRepeats).
+  const days: { event: CollectedEventItem; later: CollectedEventItem[] }[][] = [];
+  for (const group of collapseRepeats(events.filter((e) => !topic || e.topic === topic))) {
     const last = days.at(-1);
-    if (last && collectedDayKey(last[0]!.starts_at) === collectedDayKey(e.starts_at)) last.push(e);
-    else days.push([e]);
+    if (last && collectedDayKey(last[0]!.event.starts_at) === collectedDayKey(group.event.starts_at)) last.push(group);
+    else days.push([group]);
   }
   const pick = (next: string | null) => {
     if (next) track('direction_filtered', { direction: slug, topic: next });
@@ -72,12 +72,12 @@ export function DirectionScreen({ slug, onBack, onOpen, onGone, empty }: Props) 
       {!items && !failed && <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>}
       {items && !events.length && <><div className="state short"><b>🌿</b><p>Событий в этом направлении ещё нет.</p></div>{empty}</>}
       {days.map((list) => (
-        <section key={collectedDayKey(list[0]!.starts_at)}>
-          <h2 className="cap">{dayLabel(list[0]!.starts_at)}</h2>
+        <section key={collectedDayKey(list[0]!.event.starts_at)}>
+          <h2 className="cap">{dayLabel(list[0]!.event.starts_at)}</h2>
           <div className="feed">
-            {list.map((e) => (
+            {list.map(({ event: e, later }) => (
               <EventRow
-                key={e.id}
+                key={e.id} repeat={repeatOf({ event: e, later })}
                 href={collectedPath(e.id)}
                 time={collectedTime(e.starts_at)}
                 title={e.title}

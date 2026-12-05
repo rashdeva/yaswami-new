@@ -112,6 +112,22 @@ async function refreshPhotos() {
   }
 }
 
+// Аватар организатора — к нам в бакет: t.me отдаёт его медленно и при частых запросах пустой картинкой.
+const AVATAR_REFRESH_DAYS = Number(env.AVATAR_REFRESH_DAYS ?? 14);
+const AVATAR_HOSTS_PER_PASS = 10;
+
+async function refreshAvatars() {
+  if (!bucket) return;
+  for (const host of await store.staleAvatars(AVATAR_REFRESH_DAYS, AVATAR_HOSTS_PER_PASS)) {
+    const user = await userbot.getEntity(host.username).catch(() => null);
+    // Под username теперь другой человек или никого: чужое фото не берём, посмотрим через AVATAR_REFRESH_DAYS.
+    if (Number(user?.id) !== Number(host.telegram_id)) await store.avatarChecked(host.id);
+    else await store.saveAvatar(host.id, await avatarOf(user));
+    console.log(`@${host.username}: аватар ${Number(user?.id) === Number(host.telegram_id) ? 'обновлён' : 'не он — не трогаем'}`);
+    await sleep(2000);
+  }
+}
+
 // Публикации предстоящих событий смотрим каждый проход, один запрос на источник. Отклик: в момент сбора публикации
 // минуты от роду, просмотры и реакции набегают потом. Обложка: фото анонса, если его ещё не сохранили.
 // ponytail: события без фото помним в памяти процесса — после перезапуска посмотрим ещё раз.
@@ -599,6 +615,7 @@ do {
   }).catch((e) => console.error(`повторный разбор: ${e.message}`));
   await profileHosts().catch((e) => console.error(`профили: ${e.message}`));
   await refreshPhotos().catch((e) => console.error(`фото: ${e.message}`));
+  await refreshAvatars().catch((e) => console.error(`аватары: ${e.message}`));
   await savePeers().catch((e) => console.error(`каналы: ${e.message}`));
   if (pollMinutes) await sleep(pollMinutes * 60_000);
 } while (pollMinutes);

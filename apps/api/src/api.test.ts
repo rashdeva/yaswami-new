@@ -457,6 +457,15 @@ test('собранные события: витрина без входа, за�
   assert.equal(link.origin + link.pathname, 'https://t.me/anna_yoga');
   assert.match(link.searchParams.get('text')!, /«Йога».*Ясвами: http:\/\/localhost:\d+\/e\/danangevent-1-0$/);
   assert.equal('telegram_username' in items[0]!, false);
+  // аватар организатора — и в списке, на обложку вместо нашего знака
+  assert.equal(items[0]!.host_photo_url, 'https://t.me/i/userpic/320/anna_yoga.jpg');
+  // сборщик сохранил аватар к нам в бакет — отдаём его, а не t.me: и в списке, и в поиске, и в карточке организатора
+  const ava = 'https://media.x/people/77-abc.jpg';
+  await db.insert(hosts).values({ telegram_id: 77, username: 'anna_yoga', name: 'Анна', photo_url: ava });
+  assert.equal(((await (await app.request('/collected-events')).json()) as CollectedEventItem[])[0]!.host_photo_url, ava);
+  const found = ((await (await app.request(`/search?query=${encodeURIComponent('Йога')}`)).json()) as SearchResult).entries;
+  assert.deepEqual(found.flatMap((e) => e.type === 'event' && e.event.id === 'danangevent-1-0' ? [e.event.host_photo_url] : []), [ava]);
+  assert.equal(((await (await app.request('/collected-events/danangevent-1-0')).json()) as CollectedEventItem & { hosts: { photo_url: string }[] }).hosts[0]?.photo_url, ava);
 
   // страница события открывается по id из адреса; прошедшее тоже, несуществующее — 404
   assert.equal(((await (await app.request('/collected-events/danangevent-2-0')).json()) as CollectedEventItem).source_url, 'https://t.me/danangevent/1');

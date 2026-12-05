@@ -176,6 +176,7 @@ function CollectedPage() {
       onClaim={mine ? () => claim(mine) : null}
       onOpenEvent={(eventId) => void navigate({ to: '/events/$id', params: { id: eventId } })}
       onOpenHost={(hostId) => void navigate({ to: '/hosts/$id', params: { id: hostId } })}
+      onOpenDate={(dateId) => void navigate({ to: '/e/$id', params: { id: dateId } })}
       onBack={onBack}
       toast={toast}
     />

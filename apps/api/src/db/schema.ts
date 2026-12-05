@@ -273,6 +273,11 @@ export const hosts = pgTable(
     photos: jsonb().$type<{ source: string; url: string }[]>().notNull().default([]),
     // Когда сборщик последний раз смотрел фото в канале; null — ещё не смотрел. Фото может и не оказаться.
     photos_checked_at: at('photos_checked_at'),
+    // Аватар из Telegram (превью 160px) в нашем бакете: с t.me он грузится медленно, а на много запросов сразу Telegram
+    // отвечает пустой картинкой. null — сборщик ещё не сохранил или фото нет; тогда показываем t.me. Как photo_url у CollectedHost.
+    photo_url: text(),
+    // Когда сборщик последний раз смотрел аватар; раз в AVATAR_REFRESH_DAYS смотрит снова — человек мог сменить фото.
+    photo_checked_at: at('photo_checked_at'),
     // Когда сборщик последний раз смотрел профиль в Telegram (bio, канал); раз в PROFILE_REFRESH_DAYS смотрит снова.
     profiled_at: at('profiled_at'),
     created_at: at('created_at').notNull().defaultNow(),

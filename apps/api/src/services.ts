@@ -139,12 +139,14 @@ export function collectedExternalId(slug: string): string {
 }
 
 // cover_id — строка обложки в photos, cover_file — её адрес в бакете, если файл там (ADR-0011).
-type CollectedRow = Event & { cover_id?: string | null; cover_file?: string | null };
+type CollectedRow = Event & { cover_id?: string | null; cover_file?: string | null; host_photo?: string | null };
 const coverOf = (r: Pick<CollectedRow, 'cover_id' | 'cover_file'>) => storedPhotoUrl(r.cover_id ?? null, r.cover_file ?? null);
 /**
  * Карточка события для витрины — в форме анонса (title, starts_at со сдвигом города…), какой её знают фронты.
  * У события с записью в Ясвами `claimed_event_id` — оно само: «Записаться» ведёт на его страницу, а не к организатору.
  */
+/** Аватар в Telegram по нику, прямо с серверов Telegram: пока сборщик не сохранил его к нам в бакет (hosts.photo_url). */
+const hostPhotoUrl = (username: string) => `https://t.me/i/userpic/320/${username}.jpg`;
 const toCollectedItem = (r: CollectedRow): CollectedEventItem => {
   const extracted = extractedOf(r);
   const { telegram_username, whatsapp_phone, instagram_username, url, ...shown } = extracted;
@@ -152,6 +154,7 @@ const toCollectedItem = (r: CollectedRow): CollectedEventItem => {
   const ours = r.platform === 'yaswami';
   return {
     id: r.id, ...shown, city_id: r.city_id, claimed_event_id: ours ? r.id : null, cover_url: coverOf(r), video_url: r.video_url,
+    host_photo_url: r.host_photo ?? (telegram_username ? hostPhotoUrl(telegram_username) : null),
     media: r.announcement?.media ?? [], source_url: r.announcement?.url ?? page,
     signup_url: ours ? page : collectedSignupUrl(extracted, r.announcement?.url ?? page, page),
   };
@@ -183,8 +186,10 @@ const submitted = isNotNull(events.showcase_status);
 /** Подтвердить как своё можно только событие, которое команда одобрила: контакт в непроверенном анонсе мог подставить кто угодно. */
 const CLAIMABLE: CollectedStatus[] = ['approved', 'published'];
 /** События вместе с обложкой. */
+/** Аватар организатора из нашего бакета (hosts.photo_url). Подзапрос, а не join: username у организаторов не уникален. */
+const hostPhotoOf = sql<string | null>`(select ${hosts.photo_url} from ${hosts} where ${hosts.username} = ${events.telegram_username} and ${hosts.photo_url} is not null limit 1)`;
 const collectedWithCover = (db: Db | Tx) => db
-  .select({ ...getTableColumns(events), cover_id: photos.id, cover_file: photos.url })
+  .select({ ...getTableColumns(events), cover_id: photos.id, cover_file: photos.url, host_photo: hostPhotoOf })
   .from(events)
   .leftJoin(photos, eq(photos.event_id, events.id));
 /** «Популярное» считается внутри источника; у события организатора источника нет — оно само себе источник. */
@@ -604,7 +609,7 @@ export async function getCollectedEvent(db: Db, slug: string, anyStatus = false)
 type HostRecord = typeof hosts.$inferSelect;
 const hostCard = (h: HostRecord): Omit<CollectedHost, 'photos'> => ({
   id: h.id, name: h.name, summary: h.summary, channel_url: h.channel && `https://t.me/${h.channel}`, instagram_handle: h.instagram_handle,
-  photo_url: `https://t.me/i/userpic/320/${h.username}.jpg`, confirmed: h.user_id !== null,
+  photo_url: h.photo_url ?? hostPhotoUrl(h.username), confirmed: h.user_id !== null,
 });
 /** Фото сообщества, новые сверху; лежат в бакете. Источник — telegram:<канал>/<публикация>: из него же ссылка на публикацию. */
 const hostPhotos = (h: HostRecord): CollectedHost['photos'] =>
@@ -770,7 +775,7 @@ export async function search(db: Db, { query, city_id = settings.defaultCityId, 
   const eventScore = sql<number>`${event.score} + 0.1 / (1 + greatest(0, extract(epoch from ${events.start_at} - now())) / 604800)`;
 
   const [hits, offers, goods, topics, offered, feedback] = await Promise.all([
-    db.select({ ...getTableColumns(events), cover_id: photos.id, cover_file: photos.url, score: eventScore })
+    db.select({ ...getTableColumns(events), cover_id: photos.id, cover_file: photos.url, host_photo: hostPhotoOf, score: eventScore })
       .from(events).leftJoin(photos, eq(photos.event_id, events.id))
       .where(and(notStarted, published, inArray(events.city_id, near), event.where)).orderBy(desc(eventScore)).limit(limit),
     db.select({ host: hosts, id: practices.id, score: practice.score })
@@ -802,7 +807,7 @@ export async function signUpForPractice(db: Db, actor: User, hostId: string, inp
   const host = await getHost(db, hostId);
   const practice = host.practices.find((p) => p.id === input.practice_id); // только то, что видно в каталоге
   if (!practice) throw new AppError('not_found', 404);
-  await db.insert(practiceSignups).values({ practice_id: practice.id, host_id: host.id, user_id: actor.id }).onConflictDoNothing();
+  await db.insert(practiceSignups).values({ practice_id: practice.id, host_id: host.id, user_id: actor.id, created_at: new Date() }).onConflictDoNothing(); // часы приложения — см. visitEvent
   return { signup_url: practiceSignupUrl(host.username, practice.title) };
 }
 
@@ -940,7 +945,9 @@ export async function visitEvent(db: Db, actor: User, id: string, { ref }: Visit
   if (event.user_id === actor.id) return;
   await addContact(db, event.user_id, actor.id);
   if (await visitedRecently(db, actor, eq(visits.event_id, id))) return;
-  await db.insert(visits).values({ user_id: actor.id, event_id: id, referrer_id: await referrerOf(db, actor, ref) });
+  // Время — по часам приложения, как registered_at у записи: лента активности сортирует их вместе, а часы базы
+  // и приложения расходятся на миллисекунды — с now() базы заход мог встать после записи, сделанной позже.
+  await db.insert(visits).values({ user_id: actor.id, event_id: id, referrer_id: await referrerOf(db, actor, ref), created_at: new Date() });
 }
 
 /** Фиксирует заход на событие афиши. Собственные заходы организатора не считаются. */
@@ -956,7 +963,7 @@ export async function visitCollectedEvent(db: Db, actor: User, slug: string, { r
   const owner = row.user_id ?? host?.user_id;
   if (owner) await addContact(db, owner, actor.id);
   if (await visitedRecently(db, actor, eq(visits.event_id, row.id))) return;
-  await db.insert(visits).values({ user_id: actor.id, event_id: row.id, referrer_id: await referrerOf(db, actor, ref) });
+  await db.insert(visits).values({ user_id: actor.id, event_id: row.id, referrer_id: await referrerOf(db, actor, ref), created_at: new Date() }); // часы приложения — см. visitEvent
 }
 
 /** Мои гостевые записи «нажал „Записаться“» — id событий. */

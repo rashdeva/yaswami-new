@@ -3,7 +3,7 @@ import { track } from '../analytics.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { useEffect, useState } from 'react';
 import type { CollectedEventItem, Direction, SearchEntry, TopicItem, Wire } from '@yaswami/core';
-import { collectedBadges, collectedDayKey, collectedPath, collectedTime, topicIcon, topicsByDirection, topicSlug } from '@yaswami/core';
+import { collapseRepeats, collectedBadges, collectedDayKey, collectedPath, collectedTime, repeatOf, topicIcon, topicsByDirection, topicSlug } from '@yaswami/core';
 import { useCollectedFeed } from '../hooks/useCollectedFeed.ts';
 import { CityPick } from '../components/CityPick.tsx';
 import { useCity } from '../hooks/useSession.ts';
@@ -74,12 +74,12 @@ export function FeedScreen({ lead, tail, onOpen, onOpenShelf, onOpenDirection, o
   // Есть полки и тема не выбрана — внизу не список, а кнопка «Все события» (экран /all): витрина остаётся короткой.
   // Полок нет или выбрана тема — список по дням прямо здесь.
   const compact = !topic && !!shelves?.length;
-  const days: CollectedEventItem[][] = [];
-  for (const item of compact ? [] : items ?? []) {
-    if (topic && (topic === POPULAR ? !item.popular : item.topic !== topic)) continue;
+  // Повторы регулярного занятия — одной карточкой в день ближайшего проведения (collapseRepeats).
+  const days: { event: CollectedEventItem; later: CollectedEventItem[] }[][] = [];
+  for (const group of collapseRepeats((compact ? [] : items ?? []).filter((item) => !topic || (topic === POPULAR ? !!item.popular : item.topic === topic)))) {
     const last = days.at(-1);
-    if (last && collectedDayKey(last[0]!.starts_at) === collectedDayKey(item.starts_at)) last.push(item);
-    else days.push([item]);
+    if (last && collectedDayKey(last[0]!.event.starts_at) === collectedDayKey(group.event.starts_at)) last.push(group);
+    else days.push([group]);
   }
 
   const top = (
@@ -142,17 +142,17 @@ export function FeedScreen({ lead, tail, onOpen, onOpenShelf, onOpenDirection, o
       {failed && <div className="state"><b>🌧</b><p>{failed.message}</p></div>}
       {!items && !failed && <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>}
       {items?.length === 0 && <div className="state"><b>🌿</b><p>Пока ничего не запланировано. Загляните позже.</p></div>}
-      {!topic && shelves?.map((shelf, i) => <ShelfRail key={shelf.id} shelf={shelf} index={i} onOpen={onOpen} onMore={() => onOpenShelf(shelf.id)} />)}
+      {!topic && shelves?.map((shelf, i) => <ShelfRail key={shelf.id} shelf={shelf} index={i} onOpen={onOpen} onMore={() => onOpenShelf(shelf.id)} pool={items ?? []} />)}
       {compact && !!items?.length && <AllEventsCard items={items} onOpen={onOpenAll} />}
       {days.map((list) => {
-        const label = dayLabel(list[0]!.starts_at);
+        const label = dayLabel(list[0]!.event.starts_at);
         return (
-          <section key={collectedDayKey(list[0]!.starts_at)}>
+          <section key={collectedDayKey(list[0]!.event.starts_at)}>
             <h2 className={label === 'Сегодня' ? 'cap today' : 'cap'}>{label}</h2>
             <div className="feed">
-              {list.map((e) => (
+              {list.map(({ event: e, later }) => (
                 <EventRow
-                  key={e.id}
+                  key={e.id} repeat={repeatOf({ event: e, later })}
                   href={collectedPath(e.id)}
                   time={collectedTime(e.starts_at)}
                   title={e.title}
