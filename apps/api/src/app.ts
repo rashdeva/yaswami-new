@@ -10,13 +10,14 @@ import {
   MEDIA_MAX_BYTES,
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, BlastCreateInput, BlastRecipientsInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
   AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
-  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
+  CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput, ChannelPostCreateInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
 import type { AuthMethod } from './auth.ts';
 import { authenticate, issueToken, revokeTokens } from './auth.ts';
 import { handleUpdate } from './bot.ts';
+import { createChannelPost } from './channel-posts.ts';
 import type { Db } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
 import {
@@ -124,7 +125,9 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   // Бонус мастера за отзыв и отзывы на его услуги для команды (practice-feedback.ts) — по той же причине отдельно. Сам отзыв гость оставляет в боте.
   const selfHost: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await pf.getHostSelf(db, c.var.actor)))
-    .patch('/', json(HostSelfUpdateInput), async (c) => c.json(await pf.updateHostSelf(db, c.var.actor, c.req.valid('json'))));
+    .patch('/', json(HostSelfUpdateInput), async (c) => c.json(await pf.updateHostSelf(db, c.var.actor, c.req.valid('json'))))
+    // Пост в канал организатора (channel-posts.ts).
+    .post('/channel-posts', json(ChannelPostCreateInput), async (c) => c.json(await createChannelPost(db, c.var.actor, c.req.valid('json')), 201));
   const adminHostFeedback: Hono<Env> = new Hono<Env>()
     .get('/:id/feedback', async (c) => c.json(await pf.listHostFeedback(db, c.req.param('id'))))
     .patch('/:id/feedback/:practice_id/:user_id', json(HostFeedbackUpdateInput), async (c) =>

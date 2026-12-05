@@ -4,6 +4,7 @@ import type { AddKind, User } from '@yaswami/core';
 import { collectedWhen, isPicture, parseBotIntent, parseStart } from '@yaswami/core';
 import type { Db } from './db/client.ts';
 import { isBannedTelegram, setBotBlocked, touchUser, upsertUser } from './auth.ts';
+import { handleChannelMember, handleChannelPostCallback } from './channel-posts.ts';
 import { handleFeedbackCallback, saveFeedbackComment } from './feedback.ts';
 import { handlePracticeFeedbackCallback, startHostFeedback, takePracticeFeedbackText } from './practice-feedback.ts';
 import { alertAdmins, recordIncoming, setAttention, supportHistory } from './inbox.ts';
@@ -183,9 +184,11 @@ export function isChineseSpam(text: string, languageCode?: string): boolean {
  * (User.bot_blocked_at) выключает ему уведомления. true — обновление было об этом.
  */
 async function handleChatMember(db: Db, update: unknown): Promise<boolean> {
-  const u = (update as { my_chat_member?: { chat: { id: number; type: string }; new_chat_member: { status: string } } } | null)?.my_chat_member;
+  const u = (update as { my_chat_member?: Parameters<typeof handleChannelMember>[1] } | null)?.my_chat_member;
   if (!u) return false;
   if (u.chat.type === 'private') await setBotBlocked(db, u.chat.id, u.new_chat_member.status === 'kicked');
+  // Бота добавили в канал или убрали оттуда: Пост в канал (channel-posts.ts).
+  if (u.chat.type === 'channel') await handleChannelMember(db, u);
   return true;
 }
 
@@ -198,6 +201,7 @@ export async function handleUpdate(db: Db, update: unknown): Promise<void> {
   const senderId = from?.message?.from?.id ?? from?.callback_query?.from?.id;
   if (senderId !== undefined && await isBannedTelegram(db, senderId)) return;
   if (await handleFeedbackCallback(db, update)) return; // оценка события кнопкой под карточкой
+  if (await handleChannelPostCallback(db, update)) return; // «Опубликовать» под превью Поста в канал
   if (await handlePracticeFeedbackCallback(db, update)) return; // об услуге мастера: выбор услуги, оценка, «не дошёл»
   const m = parseIncoming(update);
   if (!m) return;
