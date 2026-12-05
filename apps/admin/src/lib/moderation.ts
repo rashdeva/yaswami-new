@@ -47,7 +47,7 @@ export function moderationQueue({ events = [], hosts = [], hostEvents, products 
     service: hosts.flatMap((h) => h.practices.filter((p) => p.status === 'pending').map((p) =>
       row('service', p.id, { title: p.title, subtitle: line([h.name, p.topic, p.price ?? 'цена по запросу']), link: { entity: 'host', id: h.id }, host_id: h.id }))),
     host: hosts.filter((h) => h.status === 'pending').sort((a, b) => b.created_at.localeCompare(a.created_at)).map((h) =>
-      row('host', h.id, { title: h.name, subtitle: line([`@${h.username}`, `услуг: ${h.practices.length}`, `событий: ${hostEvents?.get(h.username) ?? 0}`]), link: { entity: 'host', id: h.id } })),
+      row('host', h.id, { title: h.name, subtitle: line([h.username && `@${h.username}`, `услуг: ${h.practices.length}`, `событий: ${hostEvents?.get(h.id) ?? 0}`]), link: { entity: 'host', id: h.id } })),
     product: products.filter((p) => p.status === 'pending').map((p) =>
       row('product', p.id, { title: p.title, subtitle: line([p.host.name, productPrice(p), PRODUCT_CATEGORY_LABELS[p.category]]), link: { entity: 'product', id: p.id }, url: p.announcement.url })),
   };

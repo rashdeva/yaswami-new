@@ -102,6 +102,8 @@ export const events = pgTable(
     id: text().primaryKey(),
     // Организатор. null — внешнее событие (platform = external), которое никто не подтвердил как своё (ADR-0014).
     user_id: userId('user_id').references(() => users.id, { onUpdate: 'cascade' }),
+    // Чья страница (Host): у события Ясвами — Host автора, у собранного — Host, найденный по контакту анонса (ADR-0016).
+    host_id: uuid('host_id').references((): AnyPgColumn => hosts.id, { onDelete: 'set null' }),
     kind: text({ enum: EVENT_KINDS }).notNull(),
     name: text().notNull(),
     description: text(),
@@ -164,6 +166,7 @@ export const events = pgTable(
     index('events_user_idx').on(t.user_id),
     index('events_start_idx').on(t.start_at),
     index('events_username_idx').on(t.telegram_username),
+    index('events_host_idx').on(t.host_id),
     check('events_kind_check', oneOf('kind', EVENT_KINDS)),
     check('events_status_check', oneOf('status', EVENT_STATUSES)),
     check('events_platform_check', oneOf('platform', EVENT_PLATFORMS)),
@@ -258,7 +261,9 @@ export const hosts = pgTable(
     // пользователи со временем будут не только из Telegram.
     // null — организатора добавила команда по username (admin_hosts_create), сборщик ещё не нашёл его в Telegram.
     telegram_id: telegramId('telegram_id').unique(),
-    username: text().notNull(), // без @, в нижнем регистре; по нему профиль находится от events.telegram_username
+    // Без @, в нижнем регистре: чтобы написать. null — у человека нет ника (вход через Apple, ник не заведён): профиль
+    // держится на id (ADR-0016). Сборщик по нему находит Host для контакта анонса и ставит events.host_id.
+    username: text(),
     name: text().notNull(),
     city_id: text().notNull().default(DEFAULT_CITY_ID).references(() => cities.id),
     bio: text(),
@@ -456,7 +461,7 @@ export const contacts = pgTable(
 );
 
 // Заход вошедшего пользователя на событие. Строка на каждый заход: по ним считается аудитория
-// организатора (events.user_id; у внешних — hosts по telegram_username) и кто кого привёл (referrer_id).
+// организатора (events.user_id; у внешних — hosts.user_id по events.host_id) и кто кого привёл (referrer_id).
 // ponytail: журнал без свёртки; когда вырастет — сворачивать в (user, событие, первый/последний заход).
 export const visits = pgTable(
   'visits',

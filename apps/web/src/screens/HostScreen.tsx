@@ -67,8 +67,8 @@ export function HostScreen({ id, city, onOpenEvent, onOpenProduct, onBack, own, 
     <div className="cta-row">
       {host.channel_url && <button className="cta alt share" aria-label="Канал в Telegram" onClick={() => { track('host_channel_opened', { host_id: id }); openExternal(host.channel_url!); }}>{channelIcon}</button>}
       {host.instagram_handle && <button className="cta alt share" aria-label="Instagram" onClick={() => { track('host_instagram_opened', { host_id: id }); openExternal(`https://instagram.com/${host.instagram_handle}`); }}>{instagramIcon}</button>}
-      {/* contact_url организатора — всегда его чат в Telegram (t.me/<username>) */}
-      <button className="cta ico" onClick={() => { track('host_contacted', { host_id: id }); openExternal(host.contact_url); }}>{telegramIcon}Связаться</button>
+      {/* contact_url — его чат в Telegram (t.me/<username>); без ника написать нечем */}
+      {host.contact_url && <button className="cta ico" onClick={() => { track('host_contacted', { host_id: id }); openExternal(host.contact_url!); }}>{telegramIcon}Связаться</button>}
     </div>
   );
 

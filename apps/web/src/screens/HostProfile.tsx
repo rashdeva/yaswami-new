@@ -47,7 +47,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
         {back}
         {tools && <div className="tools">{tools}</div>}
         {/* фото нет или скрыто — Telegram отвечает 404, тогда иконка темы */}
-        <img className="emo face" src={host.photo_url} alt="" referrerPolicy="no-referrer" style={{ borderRadius: '50%', objectFit: 'cover' }}
+        <img className="emo face" src={host.photo_url ?? topicIcon(topic)} alt="" referrerPolicy="no-referrer" style={{ borderRadius: '50%', objectFit: 'cover' }}
           onError={(e) => { e.currentTarget.src = topicIcon(topic); e.currentTarget.style.borderRadius = '0'; }} />
         <small>{[city, ...host.topics].join(' · ')}</small>
         <h1>{host.name}</h1>

@@ -13,7 +13,7 @@ const sources = {
     { id: 'h2', name: 'Боря', username: 'borya', status: 'pending' as const, created_at: '2030-01-02T00:00:00.000Z', practices: [] },
     { id: 'h3', name: 'Вера', username: 'vera', status: 'pending' as const, created_at: '2030-01-03T00:00:00.000Z', practices: [practice('p3', 'pending')] },
   ],
-  hostEvents: new Map([['vera', 2]]),
+  hostEvents: new Map([['h3', 2]]),
   products: [
     { id: 'g1', title: 'Медовик', price: '55k', unit: '100 г', category: 'bakery' as const, announcement: { url: 'https://t.me/anya_bakes/9', text: 'медовик' }, status: 'pending' as const, host: { id: 'h1', name: 'Аня', username: 'anya', city_id: 'danang' } },
     { id: 'g2', title: 'Серьги', price: null, unit: null, category: 'wear' as const, announcement: { url: 'https://t.me/c/2', text: 'серьги' }, status: 'published' as const, host: { id: 'h3', name: 'Вера', username: 'vera', city_id: 'danang' } },

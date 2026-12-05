@@ -134,6 +134,8 @@ export type CollectedMedia = z.infer<typeof CollectedMedia>;
 export const Event = z.object({
   id: z.string().min(1), // короткий slug; у события из анонса — <канал>-<публикация>-<номер> (collectedSlug)
   user_id: User.shape.id.nullable(), // организатор; null — внешнее событие, которое никто не подтвердил как своё
+  // Чья это страница (Host, ADR-0016); null — Host по контакту ещё не найден. В Luma у события список hosts, у нас один.
+  host_id: z.uuid().nullable(),
   kind: z.enum(EVENT_KINDS),
   name: z.string().trim().min(1).max(NAME_MAX),
   description: z.string().trim().max(DESCRIPTION_MAX).nullable(), // что взять, как добраться, дресс-код

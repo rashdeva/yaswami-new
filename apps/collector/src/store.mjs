@@ -27,6 +27,13 @@ const linkUser = (tx, telegramId) => tx`
   update hosts set user_id = i.user_id from user_identities i
   where i.provider = 'telegram' and i.subject = ${String(telegramId)} and hosts.telegram_id = ${telegramId}`;
 
+/**
+ * События с контактом этого Host, ещё без страницы, — к нему: дальше они держатся за него по id (ADR-0016).
+ */
+const attachEvents = (tx, telegramId) => tx`
+  update events e set host_id = h.id from hosts h
+  where h.telegram_id = ${telegramId} and e.host_id is null and lower(e.telegram_username) = h.username`;
+
 export function createStore(url) {
   const sql = postgres(url, { onnotice: () => {} });
   /** Колонки события из формы анонса — для insert и update; jsonb отдаём как json, а не строкой. */
@@ -237,6 +244,7 @@ export function createStore(url) {
         insert into hosts ${tx(host)} on conflict (telegram_id) do update set username = excluded.username
         returning id, status`;
       await linkUser(tx, host.telegram_id);
+      await attachEvents(tx, host.telegram_id);
       return row;
     }),
     /**
@@ -308,6 +316,8 @@ export function createStore(url) {
           id: collectedSlug(external_id), external_id, channel, city_id, kind: 'o', status: 'published', platform: 'external', visibility: 'public',
           showcase_status: status, announcement: sql.json(announcement), ...columns(event),
           timezone: sql`(select timezone from cities where id = ${city_id})`,
+          // Чья страница — Host по контакту анонса; найденный в Telegram раньше заготовки команды (как hostByUsername).
+          host_id: sql`(select id from hosts where username = lower(${event.telegram_username ?? null}) order by telegram_id is null, created_at limit 1)`,
         })}
         on conflict (external_id) do update set
           name = excluded.name, description = excluded.description, start_at = excluded.start_at, end_at = excluded.end_at,
@@ -315,7 +325,7 @@ export function createStore(url) {
           display_price = excluded.display_price, tags = excluded.tags, url = excluded.url,
           telegram_username = excluded.telegram_username, whatsapp_phone = excluded.whatsapp_phone, instagram_username = excluded.instagram_username,
           topic = excluded.topic, what_happens = excluded.what_happens, for_whom = excluded.for_whom,
-          beginner_friendly = excluded.beginner_friendly, takeaway = excluded.takeaway, updated_at = now()
+          beginner_friendly = excluded.beginner_friendly, takeaway = excluded.takeaway, host_id = coalesce(excluded.host_id, events.host_id), updated_at = now()
         where events.user_id is null ${loaded_at ? sql`and events.updated_at = ${loaded_at}::text::timestamptz` : sql``}
         returning updated_at::text as loaded_at`;
       // Организатор уже завёл это событие сам — копия из анонса отклонена: в приоритете его событие. updated_at не
@@ -334,7 +344,7 @@ export function createStore(url) {
       select telegram_username as username, min(city_id) as city_id from events
       where telegram_username ~ '^\\w{4,32}$' and coalesce(end_at, start_at) >= now()
         and showcase_status in ('approved', 'published')
-        and telegram_username not in (select username from hosts)
+        and telegram_username not in (select username from hosts where username is not null) -- null в not in обнулил бы весь ответ
       group by telegram_username`,
     /** Организаторы, которых команда добавила по username в админке: заготовки без telegram_id, ждут проверки. */
     requestedHosts: async () => (await sql`
@@ -355,9 +365,12 @@ export function createStore(url) {
       const stub = () => tx`username = ${host.username} and telegram_id is null`;
       await tx`update hosts set ${tx(host)} where ${stub()} and not exists (select 1 from hosts where telegram_id = ${host.telegram_id})`;
       await tx`insert into hosts ${tx(host)} on conflict (telegram_id) do update set username = excluded.username`;
-      await tx`update sources set host_id = (select id from hosts where telegram_id = ${host.telegram_id}) where host_id in (select id from hosts where ${stub()})`;
+      const real = () => tx`(select id from hosts where telegram_id = ${host.telegram_id})`;
+      await tx`update sources set host_id = ${real()} where host_id in (select id from hosts where ${stub()})`;
+      await tx`update events set host_id = ${real()} where host_id in (select id from hosts where ${stub()})`;
       await tx`delete from hosts where ${stub()}`;
       await linkUser(tx, host.telegram_id);
+      await attachEvents(tx, host.telegram_id);
       await tx`update hosts set profiled_at = now() where telegram_id = ${host.telegram_id}`;
     }),
     /**
@@ -366,7 +379,7 @@ export function createStore(url) {
      */
     staleProfiles: (days, limit) => sql`
       select username, telegram_id, summary is not null as has_summary from hosts
-      where telegram_id is not null and status <> 'rejected'
+      where telegram_id is not null and username is not null and status <> 'rejected' -- без ника в Telegram смотреть нечего
         and (profiled_at is null or profiled_at < now() - make_interval(days => ${days}))
       order by profiled_at nulls first limit ${limit}`,
     /**
@@ -397,6 +410,7 @@ export function createStore(url) {
           ({ host_id: id, title, topic, description, price, category: category ?? null, formats: formats ?? null, for_kids: for_kids ?? null, price_amount: price_amount ?? null, price_currency: price_currency ?? null, position })))}`;
       }
       await linkUser(tx, host.telegram_id);
+      await attachEvents(tx, host.telegram_id);
     }),
     /**
      * Услуги без разбора (`formats` или `category` is null — категории появились позже, ADR-0012), кроме отклонённых:
@@ -427,7 +441,7 @@ export function createStore(url) {
     /** Организаторы-люди, чей аватар не смотрели дольше `days` дней, кроме отклонённых. */
     staleAvatars: (days, limit) => sql`
       select id, username, telegram_id from hosts
-      where telegram_id is not null and status <> 'rejected'
+      where telegram_id is not null and username is not null and status <> 'rejected' -- без ника в Telegram смотреть нечего
         and (photo_checked_at is null or photo_checked_at < now() - make_interval(days => ${days}))
       order by photo_checked_at nulls first limit ${limit}`,
     /** Аватар — адрес в бакете или null (фото убрали или скрыли); смотрели — сейчас. */

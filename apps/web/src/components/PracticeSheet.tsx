@@ -38,7 +38,7 @@ export function PracticeSheet({ open, onClose, onPick, onSignUp, onOpenHost }: P
                 <div>
                   <dt>Цена</dt>
                   <dd>
-                    <b>{hasAmount(open.practice) ? practicePrice(open.practice) : open.practice.price ?? 'по запросу — спросите мастера'}</b>
+                    <b>{hasAmount(open.practice) ? practicePrice(open.practice) : open.practice.price ?? 'по запросу — спросите в Telegram'}</b>
                     {/* Как написал мастер — там бывают пробное занятие и абонемент, которых в числе нет. */}
                     {hasAmount(open.practice) && open.practice.price && <small>{open.practice.price}</small>}
                   </dd>
@@ -48,12 +48,12 @@ export function PracticeSheet({ open, onClose, onPick, onSignUp, onOpenHost }: P
               </dl>
               <div className="group">
                 <button className="plain" onClick={() => onOpenHost(open.host)}>
-                  <GuestRow name={open.host.name} photo={open.host.photo_url} sub="Все услуги и события мастера" label="›" />
+                  <GuestRow name={open.host.name} photo={open.host.photo_url} sub="Все услуги и события" label="›" />
                 </button>
               </div>
               {others.length > 0 && (
                 <>
-                  <span className="lead practice-more">Ещё у мастера</span>
+                  <span className="lead practice-more">Ещё услуги</span>
                   <div className="group">
                     {others.map((p) => (
                       <button key={p.id} className="plain" onClick={() => onPick(p)}>
@@ -66,7 +66,7 @@ export function PracticeSheet({ open, onClose, onPick, onSignUp, onOpenHost }: P
               {onSignUp && (
                 <>
                   <button className="cta" onClick={() => onSignUp(open.host, open.practice)}>Записаться в Telegram</button>
-                  <p className="note">Откроется чат с мастером. Время подтверждает он сам.</p>
+                  <p className="note">Откроется чат в Telegram — там же договоритесь о времени.</p>
                 </>
               )}
             </>

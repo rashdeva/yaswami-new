@@ -131,17 +131,17 @@ async function contactedRecently(db: Db, peerId: number): Promise<boolean> {
 }
 
 /** Что сервис знает об организаторе: его события в каталоге и сколько человек нажали на них «Записаться». */
-async function hostFacts(db: Db, username: string): Promise<string> {
+async function hostFacts(db: Db, hostId: string): Promise<string> {
   const rows = await db
     .select({ id: events.id, name: events.name, start_at: events.start_at, timezone: events.timezone, claimed: events.user_id, signups: count(guests.user_id) })
     .from(events)
     .leftJoin(guests, and(eq(guests.event_id, events.id), eq(guests.approval_status, 'pending_approval')))
-    .where(and(eq(events.telegram_username, username), isNotNull(events.showcase_status), gt(events.start_at, new Date())))
+    .where(and(eq(events.host_id, hostId), isNotNull(events.showcase_status), gt(events.start_at, new Date())))
     .groupBy(events.id)
     .orderBy(asc(events.start_at))
     .limit(10);
   const app = bot.username ? `https://t.me/${bot.username}/${bot.appName}` : settings.publicUrl;
-  const [profile] = await db.select({ user_id: hosts.user_id, city: cities.name }).from(hosts).innerJoin(cities, eq(cities.id, hosts.city_id)).where(eq(hosts.username, username));
+  const [profile] = await db.select({ user_id: hosts.user_id, city: cities.name }).from(hosts).innerJoin(cities, eq(cities.id, hosts.city_id)).where(eq(hosts.id, hostId));
   return [
     ...(profile ? [`Город организатора: ${profile.city}.`] : []),
     // Цель роли — чтобы организатор вошёл в сервис. Вошёл — продавать больше нечего, только отвечать.
@@ -160,17 +160,17 @@ async function hostFacts(db: Db, username: string): Promise<string> {
 export async function recordHostLead(db: Db, eventId: string): Promise<void> {
   if (!settings.hostUrl) return;
   const [event] = await db.select().from(events).where(eq(events.id, eventId));
-  if (!event?.telegram_username || event.user_id) return;
+  if (!event?.host_id || event.user_id) return;
   // Профиль организатора собирает сборщик: без него не знаем, кому писать.
-  const [profile] = await db.select().from(hosts).where(eq(hosts.username, event.telegram_username));
+  const [profile] = await db.select().from(hosts).where(eq(hosts.id, event.host_id));
   // Пока роль пишет черновик, новые записи к тому же организатору её второй раз не зовут: каждый вызов модели платный.
   const peer = profile?.telegram_id; // у добавленного командой и ещё не проверенного сборщиком его нет: писать некуда
   if (!profile || !peer || profile.user_id || pitching.has(peer) || (await contactedRecently(db, peer))) return;
 
   pitching.add(peer);
   const reply = await host.ask([
-    { role: 'system', content: await hostFacts(db, profile.username) },
-    { role: 'user', content: `Напиши первое сообщение организатору ${profile.name} (@${profile.username}). Повод: на его событие «${event.name}» через «Я с вами» записались люди.` },
+    { role: 'system', content: await hostFacts(db, profile.id) },
+    { role: 'user', content: `Напиши первое сообщение организатору ${profile.name}${profile.username ? ` (@${profile.username})` : ''}. Повод: на его событие «${event.name}» через «Я с вами» записались люди.` },
   ]).finally(() => pitching.delete(peer));
   if (!reply?.text) return;
 
@@ -208,7 +208,8 @@ async function hunterFacts(db: Db, peerId: number): Promise<string> {
  */
 async function draftReply(db: Db, conversation: Conversation, role: 'host' | 'hunter', replyTo?: MessageMeta['reply_to']): Promise<void> {
   const history = await supportHistory(db, conversation.id);
-  const facts = role === 'host' ? await hostFacts(db, conversation.peer_username ?? '') : await hunterFacts(db, conversation.peer_id);
+  const [peerHost] = role === 'host' ? await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.telegram_id, conversation.peer_id)) : [];
+  const facts = role === 'host' ? (peerHost ? await hostFacts(db, peerHost.id) : '') : await hunterFacts(db, conversation.peer_id);
   const ask = role === 'host' ? host.ask : hunter.reply;
   const reply = await writing(conversation.id, role, (onText) => ask([{ role: 'system', content: facts }, ...history], onText));
   if (!reply) return;
@@ -450,13 +451,13 @@ export async function adminOverview(db: Db): Promise<AdminOverview> {
   const profiles = await db.select().from(hosts).orderBy(asc(hosts.name)).limit(300);
   const activity = new Map((await db
     .select({
-      username: events.telegram_username,
+      host_id: events.host_id,
       events: sql<number>`count(distinct ${events.id})::int`,
       signups: sql<number>`count(${guests.user_id})::int`,
     })
     .from(events)
     .leftJoin(guests, and(eq(guests.event_id, events.id), eq(guests.approval_status, 'pending_approval')))
-    .where(and(isNotNull(events.showcase_status), gt(events.start_at, new Date()))).groupBy(events.telegram_username)).map((r) => [r.username, r]));
+    .where(and(isNotNull(events.showcase_status), gt(events.start_at, new Date()))).groupBy(events.host_id)).map((r) => [r.host_id, r]));
   const ids = profiles.map((h) => h.telegram_id).filter((id) => id != null);
   const dialogs = ids.length
     ? await withStages(db, await db.select().from(conversations).where(and(eq(conversations.channel, 'account'), inArray(conversations.peer_id, ids))))
@@ -466,8 +467,8 @@ export async function adminOverview(db: Db): Promise<AdminOverview> {
     hosts: profiles.map((h) => {
       const dialog = dialogs.find((c) => c.peer_id === h.telegram_id);
       return {
-        telegram_id: h.telegram_id, name: h.name, username: h.username, channel: h.channel, summary: h.summary, registered: h.user_id != null,
-        events: activity.get(h.username)?.events ?? 0, signups: activity.get(h.username)?.signups ?? 0,
+        id: h.id, telegram_id: h.telegram_id, name: h.name, username: h.username, channel: h.channel, summary: h.summary, registered: h.user_id != null,
+        events: activity.get(h.id)?.events ?? 0, signups: activity.get(h.id)?.signups ?? 0,
         conversation_id: dialog?.id ?? null, stage: dialog?.stage ?? null,
       };
     }),

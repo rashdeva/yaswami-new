@@ -46,18 +46,18 @@ export function ProductScreen({ id, city, onOpenHost, onBack }: Props) {
       <div className="group">
         <div className="meta">
           <div><span>💰</span><span>{productPrice(p)}</span></div>
-          <div><span>🔗</span><a href={p.source_url} onClick={(e) => { e.preventDefault(); openExternal(p.source_url); }}>Пост мастера в Telegram</a></div>
+          <div><span>🔗</span><a href={p.source_url} onClick={(e) => { e.preventDefault(); openExternal(p.source_url); }}>Пост в Telegram</a></div>
         </div>
       </div>
       {p.description && <div className="group"><div className="meta"><div className="text">{p.description}</div></div></div>}
 
-      <h2>Мастер</h2>
+      <h2>Кто делает</h2>
       <div className="group">
         <button className="plain" onClick={() => onOpenHost(p.host.id)}>
           <GuestRow name={p.host.name} photo={p.host.photo_url} sub={`@${p.host.username}`} label="›" />
         </button>
       </div>
-      <p className="note">Товар мы нашли в открытом канале или группе объявлений. Наличие на сегодня, цену и доставку уточняйте у мастера — заказ принимает он сам.</p>
+      <p className="note">Товар мы нашли в открытом канале или группе объявлений. Наличие на сегодня, цену и доставку уточняйте в Telegram — заказ принимают там же.</p>
 
       <div className="main"><div>
         <button className="cta" onClick={() => contactProduct(p)}>Написать</button>

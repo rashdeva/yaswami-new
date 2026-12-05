@@ -41,8 +41,8 @@ export const PlatformIcon = ({ instagram }: { instagram: boolean }) => instagram
   ? <InstagramIcon className="size-3.5 shrink-0" />
   : <SendIcon className="size-3.5 shrink-0" />;
 
-/** Профиль в Telegram по username. */
-export const TelegramLink = ({ username }: { username: string }) => (
+/** Профиль в Telegram по username; без ника — ничего. */
+export const TelegramLink = ({ username }: { username: string | null }) => username && (
   <ExternalLink href={`https://t.me/${username}`}><PlatformIcon instagram={false} />@{username}</ExternalLink>
 );
 

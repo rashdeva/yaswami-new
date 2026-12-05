@@ -17,7 +17,7 @@ Object.assign(bot.pace, { globalMs: 0, chatMs: 0 }); // паузы очеред�
 afterEach(() => Object.assign(bot, { call: realCall, username: null }));
 
 const event: Event = {
-  id: 'e_0123456789', user_id: 1, kind: 'o', name: 'Йога на пляже', description: null,
+  id: 'e_0123456789', user_id: 1, host_id: null, kind: 'o', name: 'Йога на пляже', description: null,
   start_at: new Date('2026-11-14T19:00:00+07:00'), end_at: null, timezone: 'Asia/Ho_Chi_Minh', city_id: 'danang',
   geo_address_json: { address: 'Пляж Микхе' }, meeting_url: null, max_capacity: 10, allow_plus_one: false,
   topic: null, what_happens: [], for_whom: null, beginner_friendly: null, takeaway: null, guide: null,
@@ -97,7 +97,7 @@ test('шаблоны: у каждого момента своя карточка
   // Услуга мастера: оценки в ряд и отдельным рядом «Не дошёл»; бонус мастера — строкой. Сводка мастеру ведёт на его страницу.
   const practice = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', title: 'Тайский массаж' };
   const visit = templates.feedback_request({ practice, host: { name: 'Лена', feedback_bonus: '−10% на следующий визит' } });
-  assert.deepEqual([visit.label, visit.title, visit.rows], ['Вы были у мастера?', 'Тайский массаж', [['👤', 'Лена'], ['⭐', 'Оцените, если были, — это займёт секунду'], ['🎁', 'За отзыв: −10% на следующий визит']]]);
+  assert.deepEqual([visit.label, visit.title, visit.rows], ['Как всё прошло?', 'Тайский массаж', [['👤', 'Лена'], ['⭐', 'Оцените, если были, — это займёт секунду'], ['🎁', 'За отзыв: −10% на следующий визит']]]);
   assert.deepEqual(toWidget(visit).reply_markup.inline_keyboard.map((row) => row.map((b) => 'callback_data' in b && b.callback_data.split(':')[2])), [['1', '2', '3', '4', '5'], ['0']]);
   const toMaster = templates.feedback_received({ host: { id: practice.id }, count: 3, average: 4, fresh: Array.from({ length: 5 }, () => ({ first_name: 'Аня', rating: 5, comment: null })) });
   assert.deepEqual([toMaster.title, toMaster.rows.at(-1), toMaster.buttons[0]!.url.endsWith(`/hosts/${practice.id}`)], ['Ваши услуги', ['…', 'и ещё 2'], true]);

@@ -22,7 +22,7 @@ import { useHost, useHostActions } from '@/hooks/useHosts';
 import { useOverview } from '@/hooks/useOverview';
 import { COLLECTED_LABELS, HOST_LABELS, hostEvents, PRACTICE_LABELS } from '@/lib/catalog';
 
-const values = (h: Wire<Host>): Input => ({ name: h.name, city_id: h.city_id, username: h.username, bio: h.bio, channel: h.channel, instagram_handle: h.instagram_handle, summary: h.summary });
+const values = (h: Wire<Host>): Input => ({ name: h.name, city_id: h.city_id, username: h.username ?? undefined, bio: h.bio, channel: h.channel, instagram_handle: h.instagram_handle, summary: h.summary });
 
 // Темы живут в базе: варианты считаются при вызове, после того как useTopicList обновил реестр.
 const topicOptions = () => [...Object.keys(TOPIC_GUIDES), OTHER_TOPIC].map((t) => [t, t] as const);
@@ -44,7 +44,7 @@ export function HostScreen({ id, onOpen, onDeleted }: { id: string; onOpen: (con
 
   if (error) return <Page title="Организатор"><Failed error={error} /></Page>;
   if (!h) return <Page title="Организатор"><Loading rows={6} /></Page>;
-  const row = overview?.hosts.find((r) => r.username === h.username);
+  const row = overview?.hosts.find((r) => r.id === h.id);
   const events = hostEvents(h, catalog ?? []);
 
   return (

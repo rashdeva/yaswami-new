@@ -26,7 +26,7 @@ interface Props {
 
 /** Находки поиска в разделе вместо его витрины: разделами по типу, свой тип первым. */
 export function SearchResults({ ready, entries, failed, first, onOpen }: Props) {
-  if (!ready) return <p className="note">Ещё пару букв — и поищем в событиях, услугах и товарах мастеров. Окончания и мелкие опечатки не страшны.</p>;
+  if (!ready) return <p className="note">Ещё пару букв — и поищем в событиях, услугах и товарах. Окончания и мелкие опечатки не страшны.</p>;
   if (failed) return <div className="state"><b>🌧</b><p>{failed.message}</p></div>;
   if (!entries) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
   if (!entries.length) return <div className="state"><b>🌿</b><p>Ничего не нашлось. Попробуйте другое слово.</p></div>;

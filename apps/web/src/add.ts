@@ -80,11 +80,11 @@ export const FEEDBACK_EXAMPLES: readonly DemoExample[] = [{
   key: 'feedback', emoji: '⭐', title: 'Отзыв', badge: 'Опубликован',
   message: 'Спина прошла за один сеанс, приду ещё 🙌',
   fields: [
-    { label: 'Мастер', value: 'Лена · массаж' },
+    { label: 'Кто', value: 'Лена · массаж' },
     { label: 'Оценка', value: '★★★★★' },
     { label: 'Отзыв', value: 'Спина прошла за один сеанс', source: 'Спина прошла за один сеанс' },
   ],
-  status: { parsing: 'собирает отзыв', done: 'готово — на странице мастера' },
+  status: { parsing: 'собирает отзыв', done: 'готово — на её странице' },
 }];
 
 /** Кусок сообщения; `field` — номер поля, которое из него взято. */

@@ -43,7 +43,7 @@ export function HostsScreen({ city, query, onQuery, onOpenGroup, onOpenHost, onO
   const search = useSearch(query, 'services');
   const sheet = usePracticeSheet();
   useViewed('hosts_viewed');
-  useEffect(() => { document.title = `Услуги и мастера в городе ${city} — Я с вами`; }, [city]);
+  useEffect(() => { document.title = `Услуги в городе ${city} — Я с вами`; }, [city]);
 
   const cheapAll = find(CHEAP)?.items.length ?? 0;
   const openGroup = (key: string) => {
@@ -104,7 +104,7 @@ export function HostsScreen({ city, query, onQuery, onOpenGroup, onOpenHost, onO
               </div>
             </section>
           ))}
-          <p className="note">Услуги собраны из открытых каналов и чатов. Записывает и отвечает сам мастер.</p>
+          <p className="note">Услуги собраны из открытых каналов и чатов. Записываетесь и договариваетесь напрямую, в Telegram.</p>
         </>
       )}
       <AddInvite title="Ведёте занятия или оказываете услуги?" text="Массаж, уроки, тренировки, стрижки. Напишите боту, что делаете, и мы добавим вас в «Услуги»." onOpen={onAdd} />

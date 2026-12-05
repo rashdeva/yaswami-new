@@ -237,13 +237,13 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
   }, ({ host_id, ...input }, me, db) => s.signUpForPractice(db, me, host_id, input));
 
   tool('hosts_get_self', {
-    title: 'My organizer profile', readOnly: true, asUser: true, shape: {},
-    description: `The user's own organizer profile: \`feedback_url\` — the link they give their clients: it opens the bot, which asks for a rating and then for the feedback itself (written, forwarded or a link to a message), \`feedback_bonus\` — what they promise for feedback (null — nothing). ${NOT_HOST}`,
+    title: 'My profile page', asUser: true, shape: {},
+    description: `The user's own public page (Host): \`host_id\` — the page is /hosts/<host_id>, created on the first call if the user has none; \`feedback_url\` — the link they give their clients: it opens the bot, which asks for a rating and then for the feedback itself (written, forwarded or a link to a message), \`feedback_bonus\` — what they promise for feedback (null — nothing).`,
   }, (_a, me, db) => pf.getHostSelf(db, me));
 
   tool('hosts_update_self', {
     title: 'Edit my organizer profile', asUser: true, shape: HostSelfUpdateInput.shape,
-    description: `Set what the organizer gives a guest for leaving feedback (\`feedback_bonus\`, e.g. a discount on the next visit), in their own words; null removes it. It is shown on their page and to the guest after feedback; the organizer honours it themselves — the service does not check or pay it. The bonus is for any feedback, not for a good one. Call only when the organizer asked for it. ${NOT_HOST}`,
+    description: `Set what the organizer gives a guest for leaving feedback (\`feedback_bonus\`, e.g. a discount on the next visit), in their own words; null removes it. It is shown on their page and to the guest after feedback; the organizer honours it themselves — the service does not check or pay it. The bonus is for any feedback, not for a good one. Call only when the organizer asked for it.`,
   }, (a, me, db) => pf.updateHostSelf(db, me, a));
 
   tool('collected_events_signup', {

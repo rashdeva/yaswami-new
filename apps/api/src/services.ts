@@ -84,9 +84,9 @@ export async function getEvent(db: Db | Tx, actor: User, id: string): Promise<Ev
     .from(users)
     .leftJoin(photos, eq(photos.user_id, users.id))
     .where(eq(users.id, event.user_id));
-  // Страница организатора есть, только если его профиль Host уже связан с этим человеком и виден в каталоге.
-  const [hostProfile] = await db.select().from(hosts).where(eq(hosts.user_id, event.user_id));
-  const hostPage = hostProfile && toHostListItem(hostProfile, (await practicesByHost(db, hostProfile.id)).get(hostProfile.id) ?? [], (await upcomingTopicsByHost(db, hostProfile.username)).get(hostProfile.username) ?? []);
+  // Ссылка на страницу Host — только если она видна в каталоге.
+  const [hostProfile] = event.host_id ? await db.select().from(hosts).where(eq(hosts.id, event.host_id)) : [];
+  const hostPage = hostProfile && toHostListItem(hostProfile, (await practicesByHost(db, hostProfile.id)).get(hostProfile.id) ?? [], (await upcomingTopicsByHost(db, hostProfile.id)).get(hostProfile.id) ?? []);
   const is_host = event.user_id === actor.id;
   const me = rows.find((r) => r.guest.user_id === actor.id)?.guest ?? null;
   const approved = rows.filter((r) => r.guest.approval_status === 'approved');
@@ -186,8 +186,8 @@ const submitted = isNotNull(events.showcase_status);
 /** Подтвердить как своё можно только событие, которое команда одобрила: контакт в непроверенном анонсе мог подставить кто угодно. */
 const CLAIMABLE: CollectedStatus[] = ['approved', 'published'];
 /** События вместе с обложкой. */
-/** Аватар организатора из нашего бакета (hosts.photo_url). Подзапрос, а не join: username у организаторов не уникален. */
-const hostPhotoOf = sql<string | null>`(select ${hosts.photo_url} from ${hosts} where ${hosts.username} = ${events.telegram_username} and ${hosts.photo_url} is not null limit 1)`;
+/** Аватар организатора из нашего бакета (hosts.photo_url). */
+const hostPhotoOf = sql<string | null>`(select ${hosts.photo_url} from ${hosts} where ${hosts.id} = ${events.host_id})`;
 const collectedWithCover = (db: Db | Tx) => db
   .select({ ...getTableColumns(events), cover_id: photos.id, cover_file: photos.url, host_photo: hostPhotoOf })
   .from(events)
@@ -529,6 +529,10 @@ export async function listCollectedForAdmin(db: Db, { status, before }: Collecte
  * `status` — решение модератора. approved: событие встаёт в очередь обработки и выйдет в афишу, когда она закончится
  * (уже обработанное — сразу). rejected: не выводится нигде; так же снимается с публикации опубликованное.
  */
+/** Host по нику контакта — так же его находит сборщик (store.mjs): найденный в Telegram раньше заготовки команды. */
+const hostIdByNick = (nick: string | null) =>
+  sql<string | null>`(select ${hosts.id} from ${hosts} where ${hosts.username} = lower(${nick}) order by ${hosts.telegram_id} is null, ${hosts.created_at} limit 1)`;
+
 export async function updateCollectedEvent(db: Db, slug: string, { status, city_id, ...fields }: CollectedUpdateInput): Promise<AdminCollectedEvent> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select().from(events).where(and(eq(events.id, slug), submitted)).for('update');
@@ -538,6 +542,8 @@ export async function updateCollectedEvent(db: Db, slug: string, { status, city_
     const columns = externalEventColumns({ ...extractedOf(row), ...fields });
     await tx.update(events).set({
       ...columns,
+      // Команда поправила контакт — событие переходит на страницу нового контакта.
+      ...(columns.telegram_username !== row.telegram_username ? { host_id: hostIdByNick(columns.telegram_username) } : {}),
       // Время не трогали — «время уточняется» остаётся как было: полночь у события организатора — это полночь.
       ...(fields.starts_at === undefined ? { time_tbd: row.time_tbd } : {}),
       updated_at: new Date(), rev: sql`${events.rev} + 1`,
@@ -589,7 +595,7 @@ async function findShowcaseEvent(db: Db | Tx, slug: string, where?: SQL): Promis
 export async function getCollectedEvent(db: Db, slug: string, anyStatus = false): Promise<CollectedEventItem> {
   const row = await findShowcaseEvent(db, slug, anyStatus ? submitted : inShowcase);
   if (!row) throw new AppError('not_found', 404);
-  const [h] = row.telegram_username ? await db.select().from(hosts).where(eq(hosts.username, row.telegram_username)) : [];
+  const [h] = row.host_id ? await db.select().from(hosts).where(eq(hosts.id, row.host_id)) : [];
   // Сколько человек нажали «Записаться»: гости, которых организатор ещё не подтвердил.
   const [{ n: signups_count }] = await db.select({ n: count() }).from(guests)
     .where(and(eq(guests.event_id, row.id), eq(guests.approval_status, 'pending_approval'))) as [{ n: number }];
@@ -609,7 +615,7 @@ export async function getCollectedEvent(db: Db, slug: string, anyStatus = false)
 type HostRecord = typeof hosts.$inferSelect;
 const hostCard = (h: HostRecord): Omit<CollectedHost, 'photos'> => ({
   id: h.id, name: h.name, summary: h.summary, channel_url: h.channel && `https://t.me/${h.channel}`, instagram_handle: h.instagram_handle,
-  photo_url: h.photo_url ?? hostPhotoUrl(h.username), confirmed: h.user_id !== null,
+  photo_url: h.photo_url ?? (h.username ? hostPhotoUrl(h.username) : null), confirmed: h.user_id !== null,
 });
 /** Фото сообщества, новые сверху; лежат в бакете. Источник — telegram:<канал>/<публикация>: из него же ссылка на публикацию. */
 const hostPhotos = (h: HostRecord): CollectedHost['photos'] =>
@@ -644,18 +650,18 @@ function toHostListItem(h: HostRecord, all: Practice[], eventTopics: (string | u
   if (!practices.length && !eventTopics.length && !sells && !always) return null;
   const mentioned = new Set([...practices.map((p) => p.topic), ...eventTopics]);
   return {
-    ...hostCard(h), id: h.id, username: h.username, contact_url: `https://t.me/${h.username}`, url: `${settings.publicUrl}/hosts/${h.id}`,
+    ...hostCard(h), id: h.id, username: h.username, contact_url: h.username && `https://t.me/${h.username}`, url: `${settings.publicUrl}/hosts/${h.id}`,
     topics: Object.keys(TOPIC_GUIDES).filter((t) => mentioned.has(t)), practices, upcoming_count: eventTopics.length,
     feedback, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
   };
 }
 
-/** Темы предстоящих опубликованных событий по username контакта. */
-async function upcomingTopicsByHost(db: Db | Tx, username?: string): Promise<Map<string, (string | undefined)[]>> {
-  const rows = await db.select({ username: events.telegram_username, topic: events.topic }).from(events)
-    .where(and(notStarted, published, username ? eq(events.telegram_username, username) : isNotNull(events.telegram_username)));
+/** Темы предстоящих опубликованных событий по Host. */
+async function upcomingTopicsByHost(db: Db | Tx, hostId?: string): Promise<Map<string, (string | undefined)[]>> {
+  const rows = await db.select({ host_id: events.host_id, topic: events.topic }).from(events)
+    .where(and(notStarted, published, hostId ? eq(events.host_id, hostId) : isNotNull(events.host_id)));
   const byHost = new Map<string, (string | undefined)[]>();
-  for (const r of rows) byHost.set(r.username!, [...byHost.get(r.username!) ?? [], r.topic ?? undefined]);
+  for (const r of rows) byHost.set(r.host_id!, [...byHost.get(r.host_id!) ?? [], r.topic ?? undefined]);
   return byHost;
 }
 
@@ -664,7 +670,7 @@ export async function listHosts(db: Db, { city_id = settings.defaultCityId }: Ci
   const [topics, offered, feedback] = await Promise.all([upcomingTopicsByHost(db), practicesByHost(db), hostFeedbackSummaries(db)]);
   // ponytail: все профили за раз, без постраничной выдачи, пока организаторов одного города — сотни
   return (await db.select().from(hosts).where(inArray(hosts.city_id, await nearbyCities(db, city_id))))
-    .flatMap((h) => toHostListItem(h, offered.get(h.id) ?? [], topics.get(h.username) ?? [], feedback.get(h.id)) ?? [])
+    .flatMap((h) => toHostListItem(h, offered.get(h.id) ?? [], topics.get(h.id) ?? [], feedback.get(h.id)) ?? [])
     .sort((a, b) => b.upcoming_count - a.upcoming_count || b.practices.length - a.practices.length || a.name.localeCompare(b.name));
 }
 
@@ -673,9 +679,9 @@ export async function getHost(db: Db, id: string): Promise<HostItem> {
   if (!UUID.test(id)) throw new AppError('not_found', 404);
   const [h] = await db.select().from(hosts).where(eq(hosts.id, id));
   const sold = h ? await db.select().from(products).where(and(eq(products.host_id, h.id), liveProduct)).orderBy(desc(products.posted_at), desc(products.id)) : [];
-  const item = h && toHostListItem(h, (await practicesByHost(db, h.id)).get(h.id) ?? [], (await upcomingTopicsByHost(db, h.username)).get(h.username) ?? [], (await hostFeedbackSummaries(db, [h.id])).get(h.id), sold.length > 0, true);
+  const item = h && toHostListItem(h, (await practicesByHost(db, h.id)).get(h.id) ?? [], (await upcomingTopicsByHost(db, h.id)).get(h.id) ?? [], (await hostFeedbackSummaries(db, [h.id])).get(h.id), sold.length > 0, true);
   if (!item) throw new AppError('not_found', 404);
-  const rows = await collectedWithCover(db).where(and(notStarted, published, eq(events.telegram_username, h!.username))).orderBy(asc(events.start_at));
+  const rows = await collectedWithCover(db).where(and(notStarted, published, eq(events.host_id, h!.id))).orderBy(asc(events.start_at));
   return { ...item, photos: hostPhotos(h!), events: rows.map(toCollectedItem), products: sold.map((p) => toProductItem(p, h!)), feedback_entries: await hostFeedbackEntries(db, h!.id) };
 }
 
@@ -689,10 +695,12 @@ const visibleMaker = ne(hosts.status, 'rejected');
 /** Товар для гостя. Город товара — город мастера; «Написать» ведёт в чат мастера с готовым текстом. */
 const toProductItem = ({ id, title, description, price, unit, category, photo_url, posted_at, announcement }: Product, h: HostRecord): ProductItem => {
   const url = `${settings.publicUrl}/products/${id}`;
+  const hostUrl = `${settings.publicUrl}/hosts/${h.id}`;
   return {
     id, title, description, price, unit, category, photo_url, posted_at, city_id: h.city_id,
-    host: { id: h.id, name: h.name, username: h.username, photo_url: hostCard(h).photo_url, url: `${settings.publicUrl}/hosts/${h.id}` },
-    contact_url: productContactUrl(h.username, title, url), source_url: announcement.url, url,
+    host: { id: h.id, name: h.name, username: h.username, photo_url: hostCard(h).photo_url, url: hostUrl },
+    // Без ника написать некуда — ведём на страницу мастера.
+    contact_url: h.username ? productContactUrl(h.username, title, url) : hostUrl, source_url: announcement.url, url,
   };
 };
 
@@ -788,7 +796,7 @@ export async function search(db: Db, { query, city_id = settings.defaultCityId, 
     practicesByHost(db),
     hostFeedbackSummaries(db),
   ]);
-  const hostItem = (h: HostRecord) => toHostListItem(h, offered.get(h.id) ?? [], topics.get(h.username) ?? [], feedback.get(h.id));
+  const hostItem = (h: HostRecord) => toHostListItem(h, offered.get(h.id) ?? [], topics.get(h.id) ?? [], feedback.get(h.id));
   const found: (SearchEntry & { score: number })[] = [
     ...hits.map((r) => ({ type: 'event' as const, event: toCollectedItem(r), score: r.score })),
     ...offers.flatMap((r) => {
@@ -806,7 +814,7 @@ export async function search(db: Db, { query, city_id = settings.defaultCityId, 
 export async function signUpForPractice(db: Db, actor: User, hostId: string, input: PracticeSignupInput): Promise<PracticeSignup> {
   const host = await getHost(db, hostId);
   const practice = host.practices.find((p) => p.id === input.practice_id); // только то, что видно в каталоге
-  if (!practice) throw new AppError('not_found', 404);
+  if (!practice || !host.username) throw new AppError('not_found', 404); // без ника записаться некуда
   await db.insert(practiceSignups).values({ practice_id: practice.id, host_id: host.id, user_id: actor.id, created_at: new Date() }).onConflictDoNothing(); // часы приложения — см. visitEvent
   return { signup_url: practiceSignupUrl(host.username, practice.title) };
 }
@@ -849,7 +857,8 @@ async function assertCanCreate(tx: Tx, actor: User) {
 /**
  * Организатор подтверждает, что внешнее событие — его: строка получает хозяина и запись в Ясвами (ADR-0014), копии нет.
  * Событие остаётся в афише с тем же адресом и решением команды; нажавшие «Записаться» уже его гости (`pending_approval`).
- * Право подтверждает username в Telegram: он же указан в анонсе как контакт для записи.
+ * Право — по странице события (`host_id`): она этого человека — привязана к нему или к его Telegram id. Страницы ещё нет
+ * или это заготовка без Telegram id — по нику, указанному в анонсе контактом для записи.
  */
 export async function claimCollectedEvent(db: Db, actor: User, slug: string): Promise<EventView> {
   return db.transaction(async (tx) => {
@@ -857,12 +866,11 @@ export async function claimCollectedEvent(db: Db, actor: User, slug: string): Pr
     const [row] = found ? await tx.select().from(events).where(eq(events.id, found.id)).for('update') : [];
     if (!row || !row.showcase_status || !CLAIMABLE.includes(row.showcase_status)) throw new AppError('not_found', 404);
     if (row.user_id !== null) throw new AppError('already_claimed', 409);
-    if (!actor.username || row.telegram_username !== actor.username.toLowerCase()) throw new AppError('forbidden', 403);
-    // Username в Telegram освобождается и достаётся другому: если сборщик уже знает организатора по числовому id или
-    // профиль подтвердил другой пользователь, одного совпадения имени мало.
-    const [host] = await tx.select({ telegram_id: hosts.telegram_id, user_id: hosts.user_id }).from(hosts).where(eq(hosts.username, row.telegram_username));
-    if (host?.user_id && host.user_id !== actor.id) throw new AppError('forbidden', 403);
-    if (host?.telegram_id && host.telegram_id !== (await telegramIdOf(tx as unknown as Db, actor.id))) throw new AppError('forbidden', 403);
+    // Ник в Telegram освобождается и достаётся другому: если страница уже знает человека по id, одного совпадения ника мало.
+    const [host] = row.host_id ? await tx.select({ telegram_id: hosts.telegram_id, user_id: hosts.user_id }).from(hosts).where(eq(hosts.id, row.host_id)) : [];
+    const mine = !!host && (host.user_id === actor.id || (host.telegram_id !== null && host.telegram_id === (await telegramIdOf(tx, actor.id))));
+    const byNick = !host?.user_id && !host?.telegram_id && !!actor.username && row.telegram_username === actor.username.toLowerCase();
+    if (!mine && !byNick) throw new AppError('forbidden', 403);
 
     // Лимит бесплатных событий здесь не проверяется: подтверждение — вход организатора в Ясвами, а не новое событие.
     // По той же причине не нужна и возможность создавать события: подтвердивший её получает — дальше он создаёт сам.
@@ -872,7 +880,7 @@ export async function claimCollectedEvent(db: Db, actor: User, slug: string): Pr
     }
     const template = row.topic ? TOPIC_GUIDES[row.topic] : undefined;
     await tx.update(events).set({
-      user_id: actor.id, platform: 'yaswami', rev: sql`${events.rev} + 1`, updated_at: new Date(),
+      user_id: actor.id, host_id: (await ownHost(tx, actor)).id, platform: 'yaswami', rev: sql`${events.rev} + 1`, updated_at: new Date(),
       // Тема не из наших («другое») у события организатора не показывается; гид — копия шаблона темы, дальше он правит сам.
       topic: template ? row.topic : null,
       guide: row.guide ?? (template ? { what: template.what, why: template.why, first: template.first, not_for: template.not_for } : null),
@@ -957,9 +965,7 @@ export async function visitCollectedEvent(db: Db, actor: User, slug: string, { r
   if (row.user_id === actor.id) return;
   // У события есть хозяин или организатор из анонса уже вошёл в Ясвами — человек сразу его контакт. Иначе остаётся
   // только заход: в контакты он попадёт, когда организатор подтвердит событие (claimCollectedEvent).
-  const [host] = row.user_id === null && row.telegram_username
-    ? await db.select({ user_id: hosts.user_id }).from(hosts).where(and(eq(hosts.username, row.telegram_username), isNotNull(hosts.user_id)))
-    : [];
+  const [host] = row.user_id === null && row.host_id ? await db.select({ user_id: hosts.user_id }).from(hosts).where(eq(hosts.id, row.host_id)) : [];
   const owner = row.user_id ?? host?.user_id;
   if (owner) await addContact(db, owner, actor.id);
   if (await visitedRecently(db, actor, eq(visits.event_id, row.id))) return;
@@ -998,14 +1004,14 @@ async function withSignups(db: Db, items: CollectedEventItem[]): Promise<Collect
 
 export async function me(db: Db, actor: User): Promise<Me> {
   const signups = await pendingOf(db, actor);
-  const claimable = actor.username
-    ? await db
-        .select()
-        .from(events)
-        .where(and(eq(events.telegram_username, actor.username.toLowerCase()), isNull(events.user_id), upcomingCollected,
-          inArray(events.showcase_status, CLAIMABLE)))
-        .orderBy(asc(events.start_at))
-    : [];
+  // «Это ваши?» — события на его странице и с его ником контактом; право проверит claimCollectedEvent.
+  const mine = or(
+    inArray(events.host_id, db.select({ id: hosts.id }).from(hosts).where(eq(hosts.user_id, actor.id))),
+    actor.username ? eq(events.telegram_username, actor.username.toLowerCase()) : undefined,
+  );
+  const claimable = await db.select().from(events)
+    .where(and(mine, isNull(events.user_id), upcomingCollected, inArray(events.showcase_status, CLAIMABLE)))
+    .orderBy(asc(events.start_at));
   return {
     user: { id: actor.id, first_name: actor.first_name, username: actor.username },
     features: featuresOf(actor),
@@ -1053,6 +1059,34 @@ export const deleteSelf = (db: Db, actor: User): Promise<void> =>
     for (const t of [apiTokens, userIdentities, photos, practiceSignups, practiceFeedback, visits, eventFeedback, subscriptions, userActivity]) await tx.delete(t).where(eq(t.user_id, id));
   });
 
+/**
+ * Host самого человека (ADR-0016): привязанный к нему, собранный по его Telegram или заготовка команды по его нику;
+ * нет ни одного — заводится новый. Его события без Host встают на эту страницу.
+ */
+export async function ownHost(db: Db | Tx, actor: User, city_id?: string): Promise<HostRecord> {
+  const find = async (): Promise<HostRecord | undefined> => {
+    const [linked] = await db.select().from(hosts).where(eq(hosts.user_id, actor.id));
+    if (linked) return linked;
+    const telegram_id = await telegramIdOf(db, actor.id);
+    if (telegram_id !== null) {
+      const [collected] = await db.update(hosts).set({ user_id: actor.id }).where(eq(hosts.telegram_id, telegram_id)).returning();
+      if (collected) return collected;
+    }
+    const username = actor.username?.toLowerCase() ?? null;
+    if (username) {
+      const [draft] = await db.update(hosts).set({ user_id: actor.id, telegram_id })
+        .where(and(eq(hosts.username, username), isNull(hosts.telegram_id), isNull(hosts.user_id))).returning();
+      if (draft) return draft;
+    }
+    const city = city_id ?? actor.city_id ?? settings.defaultCityId;
+    await assertCity(db, city);
+    return (await db.insert(hosts).values({ user_id: actor.id, telegram_id, username, name: actor.first_name, city_id: city }).returning())[0];
+  };
+  const host = (await find())!;
+  await db.update(events).set({ host_id: host.id }).where(and(eq(events.user_id, actor.id), isNull(events.host_id)));
+  return host;
+}
+
 /** `city_id` передаёт только команда (admin/events.ts): в схемах организатора его нет, его событие получает город по умолчанию. */
 export async function createEvent(db: Db, actor: User, input: EventCreateInput & { city_id?: string }): Promise<EventView> {
   const view = await db.transaction(async (tx) => {
@@ -1065,10 +1099,10 @@ export async function createEvent(db: Db, actor: User, input: EventCreateInput &
     // У события всегда есть хотя бы один тип билета.
     const types = ticket_types?.length ? ticket_types : [{}];
     await tx.insert(events).values({
-      ...fields, id, user_id: actor.id, start_at: new Date(input.start_at),
+      ...fields, id, user_id: actor.id, host_id: (await ownHost(tx, actor, input.city_id)).id, start_at: new Date(input.start_at),
       end_at: input.end_at ? new Date(input.end_at) : null, status,
       showcase_status: await showcaseStatus(tx, actor.id, { visibility: input.visibility ?? 'private', status, showcase_status: null }),
-      // Контакт для записи — сам организатор: по нему событие встаёт на его страницу в каталоге (hosts.username).
+      // Контакт для записи — сам организатор.
       telegram_username: actor.username?.toLowerCase() ?? null,
       // Цена на карточке афиши — как у события в Luma: у одного типа билета это его цена.
       display_price: types.length === 1 ? types[0]!.price_text ?? null : null,

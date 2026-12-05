@@ -199,9 +199,10 @@ export interface AgentStats {
 
 /** Организатор событий каталога — для раздела «Организаторы». Профиль собран сборщиком по его открытому Telegram. */
 export interface HostRow {
+  id: string;
   telegram_id: number | null; // null — сборщик ещё не проверил организатора
   name: string;
-  username: string;
+  username: string | null;
   channel: string | null;
   summary: string | null;
   /** Вошёл в сервис сам. */

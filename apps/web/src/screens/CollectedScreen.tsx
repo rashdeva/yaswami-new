@@ -206,11 +206,11 @@ export function CollectedScreen({ id, authed, canLogin, signedUp, onClaim, onOpe
 }
 
 /** «От кого» над названием: аватар и имя организатора, нажатие — его страница. Аватара нет — первая буква имени. */
-function HostByline({ name, photo_url, onOpen }: { name: string; photo_url: string; onOpen: () => void }) {
+function HostByline({ name, photo_url, onOpen }: { name: string; photo_url: string | null; onOpen: () => void }) {
   const [failed, setFailed] = useState(false);
   return (
     <button className="by" onClick={onOpen}>
-      {failed ? <span className="by-ava">{name[0]!.toUpperCase()}</span> : (
+      {failed || !photo_url ? <span className="by-ava">{name[0]!.toUpperCase()}</span> : (
         // Telegram на скрытое фото отвечает 404 или пустой картинкой 1×1 — и то и другое «аватара нет».
         <img className="by-ava" src={photo_url} alt="" onError={() => setFailed(true)} onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); }} />
       )}

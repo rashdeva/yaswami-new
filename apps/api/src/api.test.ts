@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createHash, createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { after, before, beforeEach, mock, test } from 'node:test';
-import { asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
@@ -45,8 +45,16 @@ const collectedValues = ({ external_id, channel, city_id = 'danang', announcemen
     visibility: 'public' as const, showcase_status: status, timezone: sql<string>`(select timezone from cities where id = ${city_id})`,
     ...columns, start_at: starts_at ?? columns.start_at, end_at: ends_at === undefined ? columns.end_at : ends_at,
     ...(telegram_username === undefined ? {} : { telegram_username }), ...rest,
+    // Host по контакту, как в store.mjs.
+    host_id: sql<string | null>`(select id from hosts where username = lower(${telegram_username === undefined ? columns.telegram_username : telegram_username}) order by telegram_id is null, created_at limit 1)`,
   };
 };
+/** Host, как его пишет сборщик (store.mjs): тот же Telegram id — та же строка; события с его контактом без страницы встают на неё. */
+async function addHost(values: typeof hosts.$inferInsert) {
+  const rows = await db.insert(hosts).values(values).onConflictDoUpdate({ target: hosts.telegram_id, set: values }).returning();
+  await db.update(eventsTable).set({ host_id: rows[0]!.id }).where(and(isNull(eventsTable.host_id), sql`lower(${eventsTable.telegram_username}) = ${rows[0]!.username}`));
+  return rows;
+}
 const insertCollected = (rows: CollectedSeed | CollectedSeed[]) => db.insert(eventsTable).values([rows].flat().map(collectedValues));
 
 import sharp from 'sharp';
@@ -122,7 +130,7 @@ type NewPractice = Pick<typeof practicesTable.$inferInsert, 'title' | 'topic' | 
 /** Профили организаторов вместе с их Practice (у кого они есть) — по порядку списка. */
 async function insertHosts(list: (typeof hosts.$inferInsert & { practices?: NewPractice[] })[]) {
   for (const { practices: offered = [], ...host } of list) {
-    const [row] = await db.insert(hosts).values(host).returning({ id: hosts.id });
+    const [row] = await addHost(host);
     if (offered.length) await db.insert(practicesTable).values(offered.map((p, position) => ({ ...p, host_id: row!.id, position })));
   }
 }
@@ -172,11 +180,11 @@ test('событие создаётся с типом билета по умол
   const created = await newEvent(host);
   assert.equal(created.ticket_types.length, 1);
   assert.equal(created.host.first_name, 'Миша');
-  assert.equal(created.host.id, null); // профиля Host у Миши нет — открывать нечего
+  assert.equal(created.host.id, null); // страница Host у Миши пустая — в каталоге её нет, открывать нечего
   assert.equal(created.event.start_at, '2026-11-20T15:00:00.000Z');
 
-  // Есть профиль Host, связанный с организатором, и он виден в каталоге — у события появляется ссылка на его страницу.
-  const [profile] = await db.insert(hosts).values({ telegram_id: 9501, username: 'misha_host', name: 'Миша', user_id: await uid(1) }).returning({ id: hosts.id });
+  // Событие встало на страницу Host Миши (ADR-0016); появились услуги — у события ссылка на неё.
+  const [profile] = await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.user_id, await uid(1)));
   await db.insert(practicesTable).values({ host_id: profile!.id, title: 'Йога', topic: 'йога', description: '', price: null, status: 'published', position: 0 });
   const linked = await (await call(host, 'GET', `/events/${created.event.id}`)).json();
   assert.equal(linked.host.id, profile!.id);
@@ -461,7 +469,7 @@ test('собранные события: витрина без входа, за�
   assert.equal(items[0]!.host_photo_url, 'https://t.me/i/userpic/320/anna_yoga.jpg');
   // сборщик сохранил аватар к нам в бакет — отдаём его, а не t.me: и в списке, и в поиске, и в карточке организатора
   const ava = 'https://media.x/people/77-abc.jpg';
-  await db.insert(hosts).values({ telegram_id: 77, username: 'anna_yoga', name: 'Анна', photo_url: ava });
+  await addHost({ telegram_id: 77, username: 'anna_yoga', name: 'Анна', photo_url: ava });
   assert.equal(((await (await app.request('/collected-events')).json()) as CollectedEventItem[])[0]!.host_photo_url, ava);
   const found = ((await (await app.request(`/search?query=${encodeURIComponent('Йога')}`)).json()) as SearchResult).entries;
   assert.deepEqual(found.flatMap((e) => e.type === 'event' && e.event.id === 'danangevent-1-0' ? [e.event.host_photo_url] : []), [ava]);
@@ -523,6 +531,15 @@ test('собранные события: витрина без входа, за�
   assert.equal((await app.request('/me', { headers: { cookie: session } })).status, 200);
   assert.equal((await app.request('/auth/logout', { method: 'POST', headers: { cookie: session } })).status, 204);
   assert.equal((await app.request('/me', { headers: { cookie: session } })).status, 401);
+});
+
+test('страница без ника (ADR-0016): открывается, а «Связаться» и запись на услугу — только с ником', async () => {
+  const [h] = await addHost({ username: null, name: 'Без ника', status: 'published' });
+  const [practice] = await db.insert(practicesTable).values({ host_id: h!.id, title: 'Йога утром', topic: 'йога', description: '', price: null, status: 'published', position: 0 }).returning();
+  const page = (await (await app.request(`/hosts/${h!.id}`)).json()) as HostItem;
+  assert.deepEqual([page.username, page.contact_url, page.practices.map((p) => p.title)], [null, null, ['Йога утром']]);
+  assert.equal((await call(tma(9801, 'Гость'), 'POST', `/hosts/${h!.id}/practices/signup`, { practice_id: practice!.id })).status, 404);
+  await db.delete(hosts).where(eq(hosts.id, h!.id));
 });
 
 test('каталог организаторов: с событиями или Practice из наших тем, страница с событиями', async () => {
@@ -635,7 +652,7 @@ test('подтверждение владельцем: предлагается 
   });
   // профиль организатора собран сборщиком до его входа: привяжется к пользователю по Telegram id, когда тот войдёт
   await db.delete(hosts);
-  await db.insert(hosts).values({ telegram_id: 30, username: 'u30', name: 'Ксения', channel: 'ksenia_dance', summary: 'Преподаёт бачату.' });
+  await addHost({ telegram_id: 30, username: 'u30', name: 'Ксения', channel: 'ksenia_dance', summary: 'Преподаёт бачату.' });
   const listedHost = ((await (await app.request('/collected-events/danangevent-5-0')).json()) as CollectedEventItem).hosts![0]!;
   assert.equal(listedHost.confirmed, false);
   // организатор в «Участниках» ведёт на свою страницу
@@ -1177,7 +1194,7 @@ test('товары: гость видит одобренные и свежие �
     ('weligama', 'Велигама', 'Asia/Colombo', 5.9746, 80.4297, 'launched'), ('mirissa', 'Мирисса', 'Asia/Colombo', 5.9483, 80.4716, 'launched'),
     ('hiriketiya', 'Хирикетия', 'Asia/Colombo', 5.9636, 80.7087, 'launched'), ('ahangama', 'Ахангама', 'Asia/Colombo', 5.9733, 80.3626, 'archived')`);
   const maker = async (telegram_id: number, username: string, city_id: string, status: 'pending' | 'published' | 'rejected' = 'pending') =>
-    (await db.insert(hosts).values({ telegram_id, username, name: `Мастер ${username}`, city_id, status }).returning())[0]!;
+    (await addHost({ telegram_id, username, name: `Мастер ${username}`, city_id, status }))[0]!;
   const [cakes, dumplings, far, archived, banned] = [
     await maker(9701, 'weli_cakes', 'weligama'), await maker(9702, 'mirissa_pelmeni', 'mirissa', 'published'), await maker(9703, 'hiri_cheese', 'hiriketiya'),
     await maker(9704, 'ahangama_bread', 'ahangama'), await maker(9705, 'banned_baker', 'weligama', 'rejected'),
@@ -1412,7 +1429,7 @@ test('фото: аватар гостя и фото сообщества орг�
   }
 
   // Фото сообщества кладёт сборщик; API отдаёт не больше шести, новые сверху.
-  const [h] = await db.insert(hosts).values({ telegram_id: 9104, username: 'photo_host', name: 'Студия' }).returning();
+  const [h] = await addHost({ telegram_id: 9104, username: 'photo_host', name: 'Студия' });
   await insertCollected({
     external_id: 'telegram:photochan/1#0', channel: 'photochan', status: 'published' as const, announcement: { url: 'https://t.me/photochan/1' }, signup_url: 'https://t.me/photochan/1',
     event: { title: 'Йога', starts_at: '2030-01-01T10:00:00+07:00' } as CollectedEvent, starts_at: new Date('2030-01-01T03:00:00Z'), telegram_username: 'photo_host',
@@ -1955,10 +1972,10 @@ test('рассылка: ролик мастерам и организатора�
     // Организатор — свои события; мастер — профиль Host, связанный с ним; гость — ни того ни другого.
     await newEvent(tma(9651, 'Оля'));
     await call(tma(9652, 'Марат'), 'GET', '/me');
-    await db.insert(hosts).values({ telegram_id: 9652, username: 'marat_massage', name: 'Марат', user_id: await uid(9652) });
+    await addHost({ telegram_id: 9652, username: 'marat_massage', name: 'Марат', user_id: await uid(9652) });
     await call(tma(9653, 'Гость'), 'GET', '/me');
     await call(tma(9654, 'Ушёл'), 'GET', '/me');
-    await db.insert(hosts).values({ telegram_id: 9654, username: 'gone_master', name: 'Ушёл', user_id: await uid(9654) });
+    await addHost({ telegram_id: 9654, username: 'gone_master', name: 'Ушёл', user_id: await uid(9654) });
     // Забаненный организатор в группу не входит.
     await newEvent(tma(9655, 'Бан'));
     await db.update(users).set({ banned_at: new Date() }).where(eq(users.id, await uid(9655)));
@@ -2417,7 +2434,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   settings.adminIds = [70]; // команда: ей приходит оповещение о ссылке, она же сверяет отзыв
   const [M, G1, G2, G3, G4, G5] = [9140, 9141, 9142, 9143, 9144, 9145];
   for (const id of [M, G1, G2, G3, G4, G5]) await call(tma(id, `P${id}`), 'GET', '/me');
-  const [host] = await db.insert(hosts).values({ user_id: await uid(M), telegram_id: M, username: 'fb_master', name: 'Лена', status: 'published' }).returning();
+  const [host] = await addHost({ user_id: await uid(M), telegram_id: M, username: 'fb_master', name: 'Лена', status: 'published' });
   const [massage] = await db.insert(practicesTable).values({ host_id: host!.id, title: 'Тайский массаж', topic: 'телесные практики', category: 'body', status: 'published' }).returning();
   const page = async () => (await (await app.request(`/hosts/${host!.id}`)).json()) as HostItem;
   const labels = () => sent.filter(([m]) => m === 'sendWidget').map(([, b]) => [b.chat_id, JSON.parse(b.public_data).l]).sort();
@@ -2432,7 +2449,11 @@ test('отзывы на услуги: вопрос через сутки пос�
   assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
-  assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);
+  // Своя страница есть у каждого (ADR-0016): у гостя её ещё нет — заводится один раз, и это не страница мастера.
+  const own = async () => ((await (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).json()) as { host_id: string }).host_id;
+  const guestPage = await own();
+  assert.ok(guestPage !== host!.id && guestPage === await own());
+  await db.delete(hosts).where(eq(hosts.id, guestPage));
   assert.equal((await page()).feedback_bonus, '−10% на следующий визит');
 
   // Записался только что — не спрашиваем; через сутки — один раз.
@@ -2443,7 +2464,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   await db.update(practiceSignups).set({ created_at: new Date(Date.now() - 25 * 3600e3) }).where(eq(practiceSignups.user_id, await uid(G1)));
   await requestPracticeFeedback(db);
   await requestPracticeFeedback(db);
-  assert.deepEqual(labels(), [[G1, 'Вы были у мастера?']]);
+  assert.deepEqual(labels(), [[G1, 'Как всё прошло?']]);
   assert.deepEqual(sent.find(([m]) => m === 'sendWidget')![1].reply_markup.inline_keyboard.map((r: unknown[]) => r.length), [5, 1]);
 
   // «Не дошёл» — ответ без оценки и без просьбы о тексте; чужое нажатие ничего не меняет.
@@ -2460,7 +2481,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   await press(G1, 4);
   await press(G1, 5);
   assert.deepEqual(sent.map(([m]) => m), ['answerCallbackQuery', 'sendMessage', 'answerCallbackQuery']);
-  assert.match(sent[1]![1].text, /перешлите сюда[\s\S]*Копировать ссылку[\s\S]*с оценкой 4–5 появится на странице мастера[\s\S]*−10% на следующий визит/);
+  assert.match(sent[1]![1].text, /перешлите сюда[\s\S]*Копировать ссылку[\s\S]*с оценкой 4–5 появится на странице[\s\S]*−10% на следующий визит/);
   sent.length = 0;
   await handleUpdate(db, botMessage(G1, 'Спина прошла за один сеанс', { reply_to_message: { message_id: (await mine()).prompt_message_id } }));
   assert.deepEqual(sent.map(([m, b]) => [m, b.text]), [['sendMessage', 'Спасибо! Отзыв сохранён.']]);
@@ -2468,7 +2489,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   // По ссылке мастера человек попадает в бота, без записи у нас: `via: invite`. Мастеру — подсказка, а не вопрос.
   sent.length = 0;
   await start(G2);
-  assert.deepEqual(labels(), [[G2, 'Вы были у мастера?']]);
+  assert.deepEqual(labels(), [[G2, 'Как всё прошло?']]);
   sent.length = 0;
   await start(M);
   assert.match(said(M)[0], /для ваших клиентов/);
@@ -2486,7 +2507,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   await press(G3, 5);
   sent.length = 0;
   await handleUpdate(db, botMessage(G3, 'Вот мой отзыв t.me/danang_chat/123'));
-  assert.deepEqual(said(G3), ['Спасибо! Проверим отзыв по ссылке и покажем его на странице мастера.']);
+  assert.deepEqual(said(G3), ['Спасибо! Проверим отзыв по ссылке и покажем его на странице.']);
   assert.ok(sent.some(([m, b]) => m === 'sendMessage' && b.chat_id !== G3 && /сверьте: https:\/\/t\.me\/danang_chat\/123/.test(b.text)), 'команда узнала о ссылке');
 
   // Пересланное из канала — подлинное: видно сразу, со ссылкой на публикацию.
@@ -2549,7 +2570,7 @@ test('отзывы на услуги: вопрос через сутки пос�
   const choice = sent.find(([m, b]) => m === 'sendMessage' && b.chat_id === G5)![1];
   assert.deepEqual(choice.reply_markup.inline_keyboard.map((r: { text: string }[]) => r[0]!.text), ['Тайский массаж', 'Стоун-массаж']);
   await handleUpdate(db, { update_id: 1, callback_query: { id: 'q', from: { id: G5, first_name: 'G5' }, data: `pfa:${stone!.id}` } });
-  assert.deepEqual(labels(), [[G5, 'Вы были у мастера?']]);
+  assert.deepEqual(labels(), [[G5, 'Как всё прошло?']]);
   const [asked] = await db.select().from(practiceFeedback).where(eq(practiceFeedback.user_id, await uid(G5)));
   assert.deepEqual([asked!.practice_id, asked!.via, asked!.rating], [stone!.id, 'invite', null]);
 });
@@ -2558,7 +2579,7 @@ test('голосовой отзыв на услугу: запись под св�
   settings.adminIds = [70];
   const [M, V1, V2, V3] = [9160, 9161, 9162, 9163];
   for (const id of [M, V1, V2, V3]) await call(tma(id, `V${id}`), 'GET', '/me');
-  const [host] = await db.insert(hosts).values({ user_id: await uid(M), telegram_id: M, username: 'voice_master', name: 'Ира', status: 'published' }).returning();
+  const [host] = await addHost({ user_id: await uid(M), telegram_id: M, username: 'voice_master', name: 'Ира', status: 'published' });
   const [yoga] = await db.insert(practicesTable).values({ host_id: host!.id, title: 'Йога для спины', topic: 'телесные практики', category: 'body', status: 'published' }).returning();
   const puts: string[] = [];
   const ogg = Buffer.from('OggS-voice');
@@ -2872,7 +2893,7 @@ test('организаторы: запись на событие станови�
   await recordHostLead(db, collectedSlug(external_id));
   assert.equal((await inbox()).conversations.length, 0);
 
-  await db.insert(hosts).values({ telegram_id: 9300, username: 'marina_yoga', name: 'Марина' });
+  await addHost({ telegram_id: 9300, username: 'marina_yoga', name: 'Марина' });
   sent.length = 0;
   await recordHostLead(db, collectedSlug(external_id));
   assert.match(asked[0]!.content, /«Йога на рассвете»[^\n]*записались: 1\. Страница: \S+\/e\/hostchan-7-0[\s\S]*«Это моё»/);
@@ -3351,7 +3372,7 @@ test('источники: команда добавляет и выключае�
   assert.deepEqual(await tool('admin_sources_create', { channel: '@danang_yoga' }), { error: 'source_exists' });
   assert.equal((await call(admin, 'POST', '/admin/sources', { channel: 'not a channel' })).status, 400);
   // Канал организатора добавляет сборщик (apps/collector): здесь — строкой, как он.
-  const [h] = await db.insert(hosts).values({ telegram_id: 9400, username: 'lena_tea', name: 'Лена', channel: 'lena_tea_club' }).returning();
+  const [h] = await addHost({ telegram_id: 9400, username: 'lena_tea', name: 'Лена', channel: 'lena_tea_club' });
   await db.insert(sources).values({ channel: 'lena_tea_club', host_id: h!.id });
   const at = new Date(Date.now() + 86_400_000);
   await insertCollected({
@@ -3456,7 +3477,7 @@ test('мастер сам добавляет товар и услугу: сво�
   assert.equal((await call(lena, 'POST', '/practices', { title: 'Массаж', topic: 'нет такой темы' })).status, 400);
 
   // Профиль, собранный сборщиком по её Telegram, становится её — второго не заводим.
-  const [collected] = await db.insert(hosts).values({ telegram_id: 8202, username: 'old_name', name: 'Катя', city_id: 'danang' }).returning();
+  const [collected] = await addHost({ telegram_id: 8202, username: 'old_name', name: 'Катя', city_id: 'danang' });
   const katya = tma(8202, 'Катя');
   await call(katya, 'GET', '/me');
   await db.update(hosts).set({ user_id: null }).where(eq(hosts.id, collected!.id)); // как будто вошла до сборщика
@@ -3541,7 +3562,7 @@ test('источники: профиль Instagram — по ссылке, у о�
   assert.equal(((await res.json()) as AdminSource).channel, 'instagram:anna.yoga');
   assert.equal((await call(admin, 'POST', '/admin/sources', { channel: 'instagram:anna.yoga' })).status, 409);
   assert.equal((await call(admin, 'POST', '/admin/sources', { channel: 'anna.yoga' })).status, 400, 'ник с точкой без ссылки — не Telegram и не Instagram');
-  const [h] = await db.insert(hosts).values({ telegram_id: 9450, username: 'anna_tg', name: 'Анна' }).returning();
+  const [h] = await addHost({ telegram_id: 9450, username: 'anna_tg', name: 'Анна' });
   const bound = (await (await call(admin, 'PATCH', `/admin/sources/${encodeURIComponent('instagram:anna.yoga')}`, { host_id: h!.id })).json()) as AdminSource;
   assert.equal(bound.host?.username, 'anna_tg');
   const [after] = await db.select().from(hosts).where(eq(hosts.id, h!.id));
@@ -3601,6 +3622,10 @@ test('города: всё прежнее — Дананг; новый горо�
     // Организатор, найденный по событию, получает его город; его канал становится источником того же города.
     assert.deepEqual([...(await store.unprofiled())].map((r: { username: string; city_id: string }) => [r.username, r.city_id]), [['gio_host', 'tbilisi']]);
     await store.saveHost({ telegram_id: 9500, username: 'gio_host', name: 'Гио', bio: null, channel: 'gio_supra', summary: null, city_id: 'tbilisi' });
+    // Событие встало на его страницу по id (ADR-0016): сменил ник — событие на месте.
+    const [gio] = await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.telegram_id, 9500));
+    await store.saveHost({ telegram_id: 9500, username: 'gio_supra_new', name: 'Гио', bio: null, channel: 'gio_supra', summary: null, city_id: 'tbilisi' });
+    assert.deepEqual(((await (await app.request(`/hosts/${gio!.id}`)).json()) as HostItem).events.map((e) => e.title), ['Хинкали']);
     await store.adoptHostChannels(5);
     assert.equal((await db.select().from(sources).where(eq(sources.channel, 'gio_supra')))[0]!.city_id, 'tbilisi');
   } finally {
@@ -3617,15 +3642,15 @@ test('города: всё прежнее — Дананг; новый горо�
   // …а с city_id — только этот город, и в REST, и в MCP.
   assert.deepEqual(((await (await app.request('/collected-events?city_id=tbilisi')).json()) as CollectedEventItem[]).map((e) => [e.id, e.city_id]), [['tbilisi_chat-1-0', 'tbilisi']]);
   assert.deepEqual(((await tool('collected_events_list', { city_id: 'tbilisi' })) as { id: string }[]).map((e) => e.id), ['tbilisi_chat-1-0']);
-  assert.deepEqual(((await (await app.request('/hosts?city_id=tbilisi')).json()) as HostListItem[]).map((h) => h.username), ['gio_host']);
-  assert.deepEqual(((await tool('hosts_list', { city_id: 'tbilisi' })) as HostListItem[]).map((h) => h.username), ['gio_host']);
+  assert.deepEqual(((await (await app.request('/hosts?city_id=tbilisi')).json()) as HostListItem[]).map((h) => h.username), ['gio_supra_new']);
+  assert.deepEqual(((await tool('hosts_list', { city_id: 'tbilisi' })) as HostListItem[]).map((h) => h.username), ['gio_supra_new']);
   assert.deepEqual(await (await app.request('/collected-events?city_id=nowhere')).json(), []);
   assert.equal(((await tool('admin_collected_events_update', { collected_event_id: 'tbilisi_chat-1-0', city_id: 'danang' })) as AdminCollectedEvent).city_id, 'danang');
   assert.ok((await feed()).includes('tbilisi_chat-1-0'));
   assert.deepEqual(await tool('admin_collected_events_update', { collected_event_id: 'tbilisi_chat-1-0', city_id: 'nowhere' }), { error: 'city_not_found' });
 
   // Организатор и событие Ясвами: город указывает команда.
-  const [gio] = await db.select().from(hosts).where(eq(hosts.username, 'gio_host'));
+  const [gio] = await db.select().from(hosts).where(eq(hosts.telegram_id, 9500));
   assert.equal(((await (await call(admin, 'PATCH', `/admin/hosts/${gio!.id}`, { city_id: 'danang' })).json()) as Host).city_id, 'danang');
   assert.equal(((await (await call(admin, 'PATCH', `/admin/hosts/${gio!.id}`, { instagram_handle: '@Gio.Banya' })).json()) as Host).instagram_handle, 'gio.banya');
   assert.equal((await call(admin, 'PATCH', `/admin/hosts/${gio!.id}`, { instagram_handle: 'https://instagram.com/gio' })).status, 400);
@@ -3963,7 +3988,7 @@ async function world() {
     external_id: `telegram:auditchan/${n}#0`, channel: 'auditchan', status: 'approved', starts_at: starts, signup_url: '', announcement: { url: `https://t.me/auditchan/${n}` },
     event: { title: 'Баня', description: '', starts_at: starts.toISOString(), ends_at: null, place: null, address: null, price: null, tags: [], telegram_username: null, whatsapp_phone: null, url: null },
   });
-  const [profile] = await db.insert(hosts).values({ telegram_id: base + 5, username: `host${n}`, name: 'Орг' }).returning();
+  const [profile] = await addHost({ telegram_id: base + 5, username: `host${n}`, name: 'Орг' });
   const [practice] = await db.insert(practicesTable).values({ host_id: profile!.id, title: 'Массаж', topic: 'телесные практики' }).returning();
   await db.insert(practiceFeedback).values({ practice_id: practice!.id, host_id: profile!.id, user_id: guestId, via: 'signup', attended: true, rating: 5, comment: 'Отлично' });
   const [product] = await db.insert(products).values({ host_id: profile!.id, title: 'Медовик', title_key: 'медовик', category: 'bakery', announcement: { url: `https://t.me/auditfood/${n}`, text: 'Медовик 55k' } }).returning();
@@ -4563,7 +4588,7 @@ test('контакты организатора: клиенты, записав�
   const client = tma(98202, 'Клиент');
   await call(client, 'GET', '/me');
   // Профиль мастера собран сборщиком, запись клиента пришла раньше, чем мастер вошёл в Ясвами.
-  const [profile] = await db.insert(hosts).values({ telegram_id: 98201, username: 'u98201', name: 'Мастер', status: 'published' }).returning();
+  const [profile] = await addHost({ telegram_id: 98201, username: 'u98201', name: 'Мастер', status: 'published' });
   const [practice] = await db.insert(practicesTable).values({ host_id: profile!.id, title: 'Массаж спины', topic: 'телесные практики', status: 'published' }).returning();
   await db.insert(practiceSignups).values({ practice_id: practice!.id, host_id: profile!.id, user_id: await uid(98202) });
   await call(master, 'GET', '/me'); // вход привязывает профиль к пользователю по Telegram id

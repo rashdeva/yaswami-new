@@ -45,7 +45,7 @@ export function HostFeedback({ host, own }: Props) {
               {f.audio_url && <audio className="review-audio" controls preload="none" src={f.audio_url} aria-label={`Голосовой отзыв: ${f.user_first_name}`} />}
               {f.comment && <p>{f.comment}</p>}
               <small>
-                {f.practice_title}{f.via === 'invite' ? ' · по приглашению мастера' : ' · записывался через Я с вами'}
+                {f.practice_title}{f.via === 'invite' ? ' · по личному приглашению' : ' · записывался через Я с вами'}
                 {f.source_url && <> · <a href={f.source_url} target="_blank" rel="noreferrer">источник</a></>}
               </small>
             </div>
@@ -53,7 +53,7 @@ export function HostFeedback({ host, own }: Props) {
         </div>
       )}
       {!summary && !host.feedback_entries.length && !own && <p className="note">Отзывов пока нет.</p>}
-      {host.feedback_bonus && !own && <p className="note">🎁 За отзыв мастер обещает: {host.feedback_bonus}</p>}
+      {host.feedback_bonus && !own && <p className="note">🎁 За отзыв {host.name} обещает: {host.feedback_bonus}</p>}
       {canLeave && (
         <div className="review-cta">
           <button className="cta alt" onClick={show}>Оставить отзыв</button>
@@ -83,9 +83,9 @@ export function HostFeedback({ host, own }: Props) {
 }
 
 const STEPS = [
-  { emoji: '⭐', text: 'Бот спросит, были ли вы у мастера. Поставьте оценку — одно нажатие.' },
+  { emoji: '⭐', text: 'Бот спросит, были ли вы на услуге. Поставьте оценку — одно нажатие.' },
   { emoji: '💬', text: 'Напишите пару слов или запишите голосовое. Или перешлите своё сообщение с отзывом, или пришлите ссылку на него.' },
-  { emoji: '✅', text: `Отзыв с оценкой ${FEEDBACK_PUBLIC_RATING}–5 появится на странице мастера: текст увидят, голосовое услышат все. С оценкой ниже — только мастер.` },
+  { emoji: '✅', text: `Отзыв с оценкой ${FEEDBACK_PUBLIC_RATING}–5 появится на этой странице: текст увидят, голосовое услышат все. С оценкой ниже — только хозяин страницы.` },
 ];
 
 /** Показ в шторке: живёт, пока шторка открыта, — таймеры не тикают на каждой странице мастера. */

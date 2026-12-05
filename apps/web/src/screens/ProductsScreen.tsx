@@ -20,7 +20,7 @@ export function ProductsScreen({ city, onOpen, onAdd }: Props) {
   const { products, categories, category, setCategory, failed, more, loadingMore } = useProducts();
   const chips = productChips(categories);
   useViewed('products_viewed');
-  useEffect(() => { document.title = `Товары мастеров в городе ${city} — Я с вами`; }, [city]);
+  useEffect(() => { document.title = `Товары в городе ${city} — Я с вами`; }, [city]);
 
   return (
     <>
@@ -48,7 +48,7 @@ export function ProductsScreen({ city, onOpen, onAdd }: Props) {
             {products.map((p) => <ProductCard key={p.id} product={p} onOpen={() => onOpen(p)} />)}
           </div>
           {more && <div className="chips more"><button className="chip" disabled={loadingMore} onClick={more}>{loadingMore ? 'Загружаем…' : 'Показать ещё'}</button></div>}
-          <p className="note">Товары собраны из открытых каналов мастеров и групп объявлений. Наличие и цену уточняйте у мастера.</p>
+          <p className="note">Товары собраны из открытых каналов и групп объявлений. Наличие и цену уточняйте в Telegram.</p>
         </>
       )}
       <AddInvite title="Делаете что-то своими руками?" text="Выпечка, домашняя еда, сыр, хендмейд. Напишите боту, что продаёте, и мы добавим ваши товары сюда." onOpen={onAdd} />
