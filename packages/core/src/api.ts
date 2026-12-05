@@ -330,12 +330,12 @@ export interface SearchResult { entries: SearchEntry[] } // самые подх�
 export interface PreparedShareMessage { id: string; expiration_date: number }
 
 /**
- * Пост мастера в свой канал: свой текст и подпись кнопки, ведущей на его страницу. Без полей — обычная карточка профиля.
+ * Пост мастера в свой канал: свой текст и подпись кнопки, ведущей на его страницу.
  * Пределы — Telegram: подпись к фото 1024 символа, текст кнопки 64. В Luma такого нет.
  */
 export const HostShareInput = z.object({
-  text: z.string().trim().min(1).max(1024).optional(),
-  button_text: z.string().trim().min(1).max(64).optional(),
+  text: z.string().trim().min(1).max(1024),
+  button_text: z.string().trim().min(1).max(64),
 });
 export type HostShareInput = z.infer<typeof HostShareInput>;
 

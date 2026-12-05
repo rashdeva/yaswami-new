@@ -475,35 +475,25 @@ test('собранные события: витрина без входа, за�
   assert.deepEqual(found.flatMap((e) => e.type === 'event' && e.event.id === 'danangevent-1-0' ? [e.event.host_photo_url] : []), [ava]);
   assert.equal(((await (await app.request('/collected-events/danangevent-1-0')).json()) as CollectedEventItem & { hosts: { photo_url: string }[] }).hosts[0]?.photo_url, ava);
 
-  // «Поделиться» карточкой: бот сохраняет сообщение для человека по его Telegram id; без обложки — текстом с кнопкой
-  assert.equal((await app.request('/collected-events/danangevent-1-0/share', { method: 'POST' })).status, 401);
+  // Пост в свой канал карточкой: бот сохраняет сообщение для человека по его Telegram id. Свой текст и подпись кнопки,
+  // на картинке аватар, даже когда есть фото сообщества; картинку Telegram не забрал — тот же пост текстом.
+  const [anna] = await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.username, 'anna_yoga'));
+  const post = { text: 'Моё расписание', button_text: 'Расписание' };
+  assert.equal((await app.request(`/hosts/${anna!.id}/share`, { method: 'POST' })).status, 401);
+  await db.update(hosts).set({ photos: [{ source: 'telegram:anna_yoga/1', url: 'https://media.x/channel.jpg' }] }).where(eq(hosts.id, anna!.id));
   const stub = bot.call;
   try {
-    bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: { id: 'prep1', expiration_date: 1 } });
-    sent.length = 0;
-    const shared = await call(tma(20, 'Оля'), 'POST', '/collected-events/danangevent-1-0/share');
-    assert.deepEqual(await shared.json(), { id: 'prep1', expiration_date: 1 });
-    const [[method, body]] = sent as [[string, { user_id: number; result: { type: string; input_message_content: { message_text: string }; reply_markup: { inline_keyboard: { url: string }[][] } } }]];
-    assert.deepEqual([method, body.user_id, body.result.type], ['savePreparedInlineMessage', 20, 'article']);
-    assert.match(body.result.input_message_content.message_text, /^Йога\n🗓 .+\n📍 My Khe\n💸 100k$/);
-    assert.match(body.result.reply_markup.inline_keyboard[0]![0]!.url, /danangevent-1-0/);
-    // профиль мастера: его аватар; картинку Telegram не забрал — та же карточка текстом
-    const [anna] = await db.select({ id: hosts.id }).from(hosts).where(eq(hosts.username, 'anna_yoga'));
     bot.call = async (method, body: any) => (sent.push([method, body]), body.result.type === 'photo' ? { ok: false } : { ok: true, result: { id: 'prep2', expiration_date: 1 } });
     sent.length = 0;
-    assert.equal(((await (await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`)).json()) as { id: string }).id, 'prep2');
-    assert.deepEqual(sent.map(([, b]) => [b.result.type, b.result.photo_url ?? b.result.input_message_content.message_text]), [['photo', ava], ['article', 'Анна']]);
-    // пост в свой канал: свой текст и подпись кнопки; на картинке аватар, даже когда есть фото сообщества
-    await db.update(hosts).set({ photos: [{ source: 'telegram:anna_yoga/1', url: 'https://media.x/channel.jpg' }] }).where(eq(hosts.id, anna!.id));
-    bot.call = async (method, body: any) => (sent.push([method, body]), { ok: true, result: { id: 'prep3', expiration_date: 1 } });
-    sent.length = 0;
-    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { text: 'Моё расписание', button_text: 'Расписание' })).status, 200);
-    const post = sent[0]![1] as any;
-    assert.deepEqual([post.result.photo_url, post.result.caption, post.result.reply_markup.inline_keyboard[0][0].text], [ava, 'Моё расписание', 'Расписание']);
-    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { button_text: 'x'.repeat(65) })).status, 400);
-    // бот не смог — 503: фронт делится ссылкой, как раньше
+    assert.deepEqual(await (await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, post)).json(), { id: 'prep2', expiration_date: 1 });
+    assert.deepEqual(sent.map(([m, b]) => [m, b.user_id, b.result.type, b.result.photo_url ?? b.result.input_message_content.message_text, b.result.caption, b.result.reply_markup.inline_keyboard[0][0].text]),
+      [['savePreparedInlineMessage', 20, 'photo', ava, 'Моё расписание', 'Расписание'], ['savePreparedInlineMessage', 20, 'article', 'Моё расписание', undefined, 'Расписание']]);
+    // текст и кнопка обязательны, кнопка — не длиннее 64 символов (предел Telegram)
+    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { text: 'x' })).status, 400);
+    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { ...post, button_text: 'x'.repeat(65) })).status, 400);
+    // бот не смог — 503: фронт делится ссылкой
     bot.call = async () => ({ ok: false, description: 'Bad Request' });
-    assert.equal((await call(tma(20, 'Оля'), 'POST', '/collected-events/danangevent-1-0/share')).status, 503);
+    assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, post)).status, 503);
   } finally {
     bot.call = stub;
   }
@@ -1009,29 +999,15 @@ const ANNOUNCEMENT = 'Йога на пляже в субботу в 7 утра �
 const botMessage = (id: number, text: string, extra: object = {}) =>
   ({ update_id: 1, message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id, type: 'private' }, from: { id, first_name: 'Аня', username: `u${id}` }, text, ...extra } });
 
-test('«Поделиться» событием: ответы кнопками в самом сообщении, «Пойду» нажимает любой — и записан', async () => {
+test('«Пойду» под карточкой события, которой поделились раньше: нажимает любой — и записан', async () => {
   const view = await newEvent(tma(9710, 'Ира'));
   const id = view.event.id;
-  sent.length = 0;
   const stub = bot.call;
   try {
-    bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: method === 'savePreparedInlineMessage' ? { id: 'p', expiration_date: 1 } : true });
-    assert.equal((await call(tma(9710, 'Ира'), 'POST', `/events/${id}/share`)).status, 200);
-    const { result } = sent[0]![1];
-    // ответы — кнопками в самом rich-сообщении, под ним — одна главная кнопка
-    assert.deepEqual(result.reply_markup.inline_keyboard.map((r: { text: string }[]) => r.map((b) => b.text)), [['Открыть в Ясвами']]);
-    const html: string = result.input_message_content.rich_message.html;
-    assert.deepEqual([...html.matchAll(/<tg-button type="callback_data" data="[^"]+">([^<]+)<\/tg-button>/g)].map((m) => m[1]), ['✅ Пойду', '🤔 Думаю', 'Не пойду']);
-    const going = /data="([^"]+)">✅ Пойду/.exec(html)![1];
-    // rich-сообщение Telegram не принял — та же карточка без ответов, кнопка под ней по-прежнему одна
-    bot.call = async (method, body: any) => (sent.push([method, body]), body.result.input_message_content?.rich_message ? { ok: false, description: 'bad rich' } : { ok: true, result: { id: 'p2', expiration_date: 1 } });
-    sent.length = 0;
-    assert.equal(((await (await call(tma(9710, 'Ира'), 'POST', `/events/${id}/share`)).json()) as { id: string }).id, 'p2');
-    assert.deepEqual(sent.map(([, b]) => [b.result.type, b.result.reply_markup.inline_keyboard.length]), [['article', 1], ['article', 1]]);
     bot.call = async (method, body) => (sent.push([method, body]), { ok: true, result: true });
     // нажал человек, которого у нас ещё нет: заводим и записываем
     sent.length = 0;
-    await handleUpdate(db, { update_id: 1, callback_query: { id: 'q', from: { id: 9711, first_name: 'Гость' }, data: going } });
+    await handleUpdate(db, { update_id: 1, callback_query: { id: 'q', from: { id: 9711, first_name: 'Гость' }, data: `rsvp:${id}:approved:${await uid(9710)}` } });
     assert.deepEqual(sent.find(([m]) => m === 'answerCallbackQuery')?.[1].text, 'Записал: вы идёте');
     const guestView = (await (await call(tma(9711, 'Гость'), 'GET', `/events/${id}`)).json()) as EventView;
     assert.equal(guestView.guests.find((g) => g.is_me)?.approval_status, 'approved');
@@ -3945,7 +3921,7 @@ test('парность: у каждого инструмента MCP есть м
   const REST_ONLY = [
     'GET /health', 'GET /config', 'GET /photos/:id', 'GET /topics/:slug/icon', 'POST /internal/host-search-done', 'POST /telegram/webhook', 'POST /internal/account-message', 'POST /internal/account-typing', 'POST /internal/lead', 'GET /admin/live',
     'GET /auth/telegram/login', 'GET /auth/telegram/callback', 'POST /auth/logout', 'POST /auth/apple', 'POST /auth/google', 'POST /tokens', 'DELETE /tokens', 'DELETE /me',
-    'POST /collected-events/:id/visit', 'POST /events/:id/visit', 'POST /collected-events/:id/share', 'POST /events/:id/share', 'POST /hosts/:id/share',
+    'POST /collected-events/:id/visit', 'POST /events/:id/visit', 'POST /hosts/:id/share',
     'POST /admin/accounts/:id/login', 'POST /admin/conversations/:id/media', 'POST /admin/blasts/media',
   ];
 

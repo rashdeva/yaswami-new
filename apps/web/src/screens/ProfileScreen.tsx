@@ -10,7 +10,7 @@ import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
 import { emptyPage, useHost } from '../hooks/useHosts.ts';
 import { useViewed } from '../hooks/useViewed.ts';
-import { shareHost } from '../share.ts';
+import { postToChannel, shareLink } from '../share.ts';
 import { HostProfile } from './HostProfile.tsx';
 import { PeopleSearchCard } from '../components/PeopleSearchCard.tsx';
 
@@ -91,7 +91,7 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
-  const share = () => shareHost(id, hostLink(id), `${host.name} — ${city}`, toast);
+  const share = () => shareLink(hostLink(id), `${host.name} — ${city}`, toast);
   return (
     <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
@@ -107,7 +107,7 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
             <button className="cta alt" onClick={() => setPosting(true)}>Опубликовать пост в канал</button>
           </div>
           <ChannelPostSheet open={posting} name={host.name} onClose={() => setPosting(false)}
-            onPublish={(post) => { setPosting(false); shareHost(id, hostLink(id), post.text, toast, post); }} />
+            onPublish={(post) => { setPosting(false); postToChannel(id, hostLink(id), post, toast); }} />
         </>
       )} />
   );
