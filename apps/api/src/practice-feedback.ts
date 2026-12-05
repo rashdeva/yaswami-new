@@ -17,7 +17,7 @@ import { hosts, practiceFeedback, practices, practiceSignups, users } from './db
 import { hostFeedbackUrl } from './feedback.ts';
 import { alertTeam } from './inbox.ts';
 import { notify, sendCard } from './notifications.ts';
-import { AppError, getHost } from './services.ts';
+import { AppError, getHost, ownHost } from './services.ts';
 import { settings } from './settings.ts';
 import { bot } from './telegram.ts';
 
@@ -29,15 +29,15 @@ const one = (practiceId: string, userId: number) => and(eq(practiceFeedback.prac
 export const INVITE_FEEDBACK_PER_DAY = 5;
 const PRACTICES_ASKED = 8; // сколько услуг мастера предлагаем кнопками на выбор
 
-const bonusLine = (bonus: string | null) => (bonus ? `\n\n🎁 Мастер благодарит за отзыв: ${bonus}. Покажите это сообщение мастеру.` : '');
+const bonusLine = (bonus: string | null) => (bonus ? `\n\n🎁 За отзыв вас благодарят: ${bonus}. Покажите это сообщение при следующей встрече.` : '');
 /** Что бот пишет после оценки: три способа оставить текст и кто его увидит. */
 const PROMPT = `Теперь сам отзыв — как удобнее:
 • напишите его прямо здесь;
-• запишите голосовое — на странице мастера будут и запись, и её текст;
+• запишите голосовое — на странице будут и запись, и её текст;
 • перешлите сюда своё сообщение с отзывом, если уже писали его в чате или канале;
 • или пришлите ссылку на него: в Telegram нажмите на сообщение → «Копировать ссылку», в Instagram — «…» → «Скопировать ссылку». Ссылку мы проверим сами.
 
-Отзыв с оценкой ${FEEDBACK_PUBLIC_RATING}–5 появится на странице мастера: текст увидят, а голосовое услышат все. С оценкой ниже — только мастер. Можно и не отвечать: оценка уже сохранена.`;
+Отзыв с оценкой ${FEEDBACK_PUBLIC_RATING}–5 появится на странице: текст увидят, а голосовое услышат все. С оценкой ниже — только мастер. Можно и не отвечать: оценка уже сохранена.`;
 
 /**
  * Спрашивает «вы были?» у тех, кто записался на услугу сутки назад (от суток до двух: первый запуск не должен
@@ -92,7 +92,7 @@ async function askAbout(db: Db, userId: number, chatId: number, practice: Pick<P
 export async function startHostFeedback(db: Db, actor: User, chatId: number, hostId: string): Promise<void> {
   const say = (text: string, reply_markup?: object) => bot.send('sendMessage', { chat_id: chatId, text, ...(reply_markup ? { reply_markup } : {}) });
   const host = await getHost(db, hostId).catch(() => null);
-  if (!host?.practices.length) return void (await say('Не нашёл услуг этого мастера — возможно, ссылка устарела.'));
+  if (!host?.practices.length) return void (await say('Не нашёл здесь услуг — возможно, ссылка устарела.'));
   const [owner] = await db.select({ user_id: hosts.user_id }).from(hosts).where(eq(hosts.id, host.id));
   if (owner?.user_id === actor.id) return void (await say('Это ссылка для ваших клиентов: отправьте её им — по ней они оставят отзыв о вас.'));
   if (host.practices.length === 1) {
@@ -100,7 +100,7 @@ export async function startHostFeedback(db: Db, actor: User, chatId: number, hos
     if (refused) await say(refused);
     return;
   }
-  await say(`О какой услуге отзыв? Мастер: ${host.name}`, {
+  await say(`${host.name} — о какой услуге отзыв?`, {
     inline_keyboard: host.practices.slice(0, PRACTICES_ASKED).map((p) => [{ text: p.title.slice(0, 60), callback_data: `pfa:${p.id}` }]),
   });
 }
@@ -219,16 +219,9 @@ export async function takePracticeFeedbackText(db: Db, actor: User, { text, repl
   return 'link';
 }
 
-/** Профиль организатора, который человек подтвердил входом. */
-async function ownHost(db: Db, actor: User) {
-  const [host] = await db.select().from(hosts).where(eq(hosts.user_id, actor.id));
-  if (!host) throw new AppError('not_host', 403);
-  return host;
-}
-
 const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
 
-/** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */
+/** Своя страница: id, что обещано за отзыв и ссылка для отзыва в боте. Страницы ещё нет — заводится (ADR-0016). */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));
 
 /** Мастер правит свой профиль: что он даёт гостю за отзыв. Обещание исполняет он сам — мы его только показываем. */

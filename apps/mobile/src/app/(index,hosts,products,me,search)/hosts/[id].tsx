@@ -25,14 +25,14 @@ export default function Host() {
           {!!host.summary && <Text selectable style={{ color: colors.secondaryLabel, fontSize: 16, textAlign: 'center' }}>{host.summary}</Text>}
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button title="Написать" onPress={() => void Linking.openURL(host.contact_url)} />
+          {host.contact_url && <Button title="Написать" onPress={() => void Linking.openURL(host.contact_url!)} />}
           {host.channel_url && <Button plain title="Канал" onPress={() => void Linking.openURL(host.channel_url!)} />}
           {host.instagram_handle && <Button plain title="Instagram" onPress={() => void Linking.openURL(`https://instagram.com/${host.instagram_handle}`)} />}
         </View>
         {!!host.practices.length && (
           <Section title="Услуги">
             {host.practices.map((p) => (
-              <Pressable key={p.id} onPress={() => void Linking.openURL(practiceSignupUrl(host.username, p.title))} style={({ pressed }) => ({ padding: 14, gap: 4, opacity: pressed ? 0.6 : 1 })}>
+              <Pressable key={p.id} onPress={() => host.username && void Linking.openURL(practiceSignupUrl(host.username, p.title))} style={({ pressed }) => ({ padding: 14, gap: 4, opacity: pressed ? 0.6 : 1 })}>
                 <Text style={{ color: colors.label, fontSize: 17, fontWeight: '600' }}>{p.title}</Text>
                 {!!p.description && <Text style={{ color: colors.secondaryLabel, fontSize: 15 }}>{p.description}</Text>}
                 <Text style={{ color: colors.tint, fontSize: 15 }}>{p.price ? `${p.price} · ` : ''}Записаться</Text>

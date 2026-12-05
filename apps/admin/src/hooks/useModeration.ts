@@ -24,7 +24,7 @@ export function useModeration() {
   const hosts = useHosts(POLL_MS).data;
   const overview = useOverview();
   const products = useProducts({ status: 'pending' }, POLL_MS);
-  const groups = moderationQueue({ events, hosts, products: products.entries, hostEvents: new Map(overview?.hosts.map((h) => [h.username, h.events])) });
+  const groups = moderationQueue({ events, hosts, products: products.entries, hostEvents: new Map(overview?.hosts.map((h) => [h.id, h.events])) });
 
   const event = useCatalogActions().update;
   const service = usePracticeStatus();

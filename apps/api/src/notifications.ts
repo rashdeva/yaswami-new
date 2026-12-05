@@ -65,7 +65,7 @@ export const templates = {
   /** Гостю после события: как прошло? Оценка — кнопками под сообщением, текст — ответом на следующее сообщение бота. */
   feedback_request: (p: { event: Event } | PracticeAsk): Card => 'practice' in p ? {
     // Через сутки после «Записаться» на услугу: был ли визит, мы не знаем, поэтому «не дошёл» — тоже ответ.
-    emoji: '💬', colors: ['#db2777', '#7c3aed'], label: 'Вы были у мастера?', title: cut(p.practice.title, NAME_MAX),
+    emoji: '💬', colors: ['#db2777', '#7c3aed'], label: 'Как всё прошло?', title: cut(p.practice.title, NAME_MAX),
     rows: [['👤', cut(p.host.name, GUEST_NAME_MAX)], ['⭐', 'Оцените, если были, — это займёт секунду'], ...(p.host.feedback_bonus ? [['🎁', `За отзыв: ${p.host.feedback_bonus}`] as [string, string]] : [])],
     buttons: [],
     actions: [...[1, 2, 3, 4, 5].map((n) => ({ text: `${n} ⭐`, callback_data: `pfb:${p.practice.id}:${n}` })), { text: 'Не дошёл', callback_data: `pfb:${p.practice.id}:0` }],

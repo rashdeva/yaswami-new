@@ -173,7 +173,7 @@ export interface CollectedHost {
   summary: string | null; // сводка ИИ по каналу и «о себе»
   channel_url: string | null;
   instagram_handle: string | null; // ник в Instagram без @, как у Host в Luma: страница — instagram.com/<ник>
-  photo_url: string; // аватарка прямо с серверов Telegram, у себя не храним; если фото нет или оно скрыто — по адресу 404
+  photo_url: string | null; // аватар: из нашего бакета или с серверов Telegram (тогда без фото — 404); null — ни фото, ни ника
   confirmed: boolean; // человек вошёл в Ясвами; иначе профиль собран без его участия
   /** Фото сообщества: последние картинки из канала (800px), лежат в нашем бакете (ADR-0006); новые сверху. `source_url` — публикация, из которой взято фото. */
   photos: { url: string; source_url: string }[];
@@ -278,8 +278,8 @@ export const practiceSignupUrl = (username: string, title: string) =>
  */
 export interface HostListItem extends Omit<CollectedHost, 'photos'> {
   id: string;
-  username: string; // без @: по нему пишут организатору
-  contact_url: string; // t.me/<username>
+  username: string | null; // без @: по нему пишут организатору; null — ника нет (ADR-0016)
+  contact_url: string | null; // t.me/<username>; null — написать нечем
   url: string; // страница мастера в Ясвами: там его услуги с кнопкой «Записаться»
   topics: string[]; // темы его Practice и предстоящих событий, порядок — как в TOPIC_GUIDES
   practices: Practice[];

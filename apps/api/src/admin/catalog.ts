@@ -1,5 +1,5 @@
 // Каталог из анонсов глазами команды: собранные события любого статуса, профили их организаторов (hosts) и товары мастеров.
-import { and, asc, count, desc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 import type { AdminCollectedEvent, AdminCollectedEventView, AdminHost, AdminHostListItem, AdminHostView, AdminProduct, AdminProductList, AdminProductListInput, CollectedUpdateInput, HostCreateInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput } from '@yaswami/core';
 import { normalUsername, productTitleKey } from '@yaswami/core';
 import type { Ctx } from '../audit.ts';
@@ -74,6 +74,8 @@ export const createHost = (db: Db, ctx: Ctx, input: HostCreateInput): Promise<Ad
     if ((await tx.select({ id: hosts.id }).from(hosts).where(eq(hosts.username, username))).length) throw new s.AppError('host_exists', 409);
     await s.assertCity(tx, input.city_id);
     const [host] = await tx.insert(hosts).values({ username, name: `@${username}`, city_id: input.city_id }).returning();
+    // Его события из анонсов, ещё без страницы, — к нему (ADR-0016).
+    await tx.update(events).set({ host_id: host!.id }).where(and(isNull(events.host_id), sql`lower(${events.telegram_username}) = ${username}`));
     return { ...host!, practices: [] };
   });
 

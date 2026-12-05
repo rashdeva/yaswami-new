@@ -49,7 +49,7 @@ export function CatalogServicesScreen({ status, query, onFilter, onKind }: Props
   const q = query.trim().toLowerCase().replace(/^@/, '');
   const all = (hosts ?? []).flatMap((h) => h.practices.map((p) => ({ h, p, signups: h.practice_signup_counts[p.id] ?? 0 })));
   const list = all
-    .filter(({ h, p }) => (status === 'all' || p.status === status) && (!q || [p.title, p.topic, h.name, h.username].some((s) => s.toLowerCase().includes(q))))
+    .filter(({ h, p }) => (status === 'all' || p.status === status) && (!q || [p.title, p.topic, h.name, h.username ?? ''].some((s) => s.toLowerCase().includes(q))))
     .sort((a, b) => b.signups - a.signups || a.p.title.localeCompare(b.p.title));
   const tabs: [ServiceFilter, string][] = [['all', 'Все'], ...PRACTICE_STATUSES.map((s) => [s, PRACTICE_LABELS[s]] as [ServiceFilter, string])];
 

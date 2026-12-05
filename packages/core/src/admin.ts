@@ -130,7 +130,7 @@ export interface Host {
   id: string;
   user_id: User['id'] | null;
   telegram_id: number | null; // null — команда добавила по username, сборщик ещё не проверил его в Telegram
-  username: string;
+  username: string | null; // без @; null — ника нет, профиль держится на id (ADR-0016)
   name: string;
   city_id: string; // город: у найденного по событию — город события, иначе город по умолчанию
   bio: string | null;

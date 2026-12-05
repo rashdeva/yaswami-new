@@ -71,8 +71,8 @@ export const productContactUrl = (username: string, title: string, pageUrl: stri
 export interface ProductHost {
   id: string;
   name: string;
-  username: string; // без @
-  photo_url: string; // аватарка с серверов Telegram, как у CollectedHost; нет фото — по адресу 404
+  username: string | null; // без @; null — ника нет
+  photo_url: string | null; // аватар, как у CollectedHost
   url: string; // страница мастера в Ясвами
 }
 
@@ -118,7 +118,7 @@ export type AdminProductListInput = z.infer<typeof AdminProductListInput>;
 
 /** Товар для команды: целиком, с мастером для подписи. */
 export interface AdminProduct extends Product {
-  host: { id: string; name: string; username: string; city_id: string };
+  host: { id: string; name: string; username: string | null; city_id: string };
 }
 
 /** Товары для команды: все статусы и сроки, свежие сверху. */

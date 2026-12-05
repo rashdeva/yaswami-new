@@ -11,6 +11,7 @@ import { Audience } from './components/Audience.tsx';
 import { foundToAsk, skipFound, skippedFound } from './found.ts';
 import { FoundScreen } from './screens/FoundScreen.tsx';
 import { useFeature } from './hooks/useFeature.ts';
+import { useHostSelf } from './hooks/useHostFeedback.ts';
 import { contactMatch, useHostSearches } from './hooks/useHostSearches.ts';
 import { useCity, useSession } from './hooks/useSession.ts';
 import { SourceSuggest } from './screens/SourceSuggest.tsx';
@@ -318,9 +319,11 @@ function ProfilePage() {
   const { me, canLogin, city } = useSession();
   const canSearchPeople = useFeature('people_search');
   const { onBack, toast } = useShell();
+  // Своя страница есть у каждого вошедшего (ADR-0016): нет ещё — сервер её заводит.
+  const { self } = useHostSelf(!!me && !me.host_id);
   if (me === undefined) return <Spinner />;
   return (
-    <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? null} city={city} toast={toast}
+    <ProfileScreen name={me?.user.first_name ?? null} hostId={me?.host_id ?? self?.host_id ?? null} city={city} toast={toast}
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
       onPeople={me && canSearchPeople ? () => void navigate({ to: '/people' }) : null}

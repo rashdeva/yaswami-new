@@ -1,5 +1,5 @@
-// Мой профиль: таким его видят другие — у организатора его страница (HostProfile), у остальных аватар и имя.
-// Справа сверху — «поделиться» (у организатора) и шестерёнка: город, темы, уведомления и выход — в настройках.
+// Мой профиль — один для всех вошедших (ADR-0016): сверху своя страница, какой её видят другие (HostProfile), у гостя — вход.
+// Справа сверху — «поделиться» и шестерёнка: город, темы, уведомления и выход — в настройках.
 // Ниже, `children`, — мои события у вошедшего.
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
@@ -17,7 +17,7 @@ import { PeopleSearchCard } from '../components/PeopleSearchCard.tsx';
 interface Props {
   /** Имя вошедшего; null — гость без входа. */
   name: string | null;
-  /** Профиль организатора вошедшего; null — его нет. */
+  /** Своя страница вошедшего; null — гость или страница ещё заводится. */
   hostId: string | null;
   city: string;
   /** Гостю: войти. null — войти здесь нельзя (вне Telegram без настроенного входа). */
@@ -59,7 +59,7 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   );
 }
 
-/** Шапка того, у кого нет страницы организатора: аватарка из Telegram, имя и город. */
+/** Шапка без страницы: гость, страница ещё заводится или её скрыла команда. Аватарка из Telegram, имя и город. */
 function Plain({ name, city, back, settings }: { name: string | null; city: string; back: ReactNode; settings: ReactNode }) {
   return (
     <div className={`hero${back ? '' : ' nb'}`}>
@@ -99,6 +99,9 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
       lead={(
         <>
           {onPeople && <PeopleSearchCard onOpen={onPeople} />}
+          {!host.practices.length && !host.products.length && !host.events.length && (
+            <p className="note">Страница пока пустая: добавьте услугу, товар или событие — и её увидят в «Услугах».</p>
+          )}
           <div className="profile-share">
             <button className="cta alt" onClick={share}>Поделиться профилем</button>
             <button className="cta alt" onClick={() => setPosting(true)}>Опубликовать пост в канал</button>

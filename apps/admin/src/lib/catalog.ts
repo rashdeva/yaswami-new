@@ -79,11 +79,11 @@ export function contactOf(e: Pick<AdminCollectedEvent, 'signup_url' | 'source_ur
 }
 
 /** События каталога организатора: контакт для записи — его username, или анонс из его канала или его Instagram. */
-export function hostEvents<T extends Pick<AdminCollectedEvent, 'signup_url' | 'source_url' | 'channel'>>(host: { username: string; channel: string | null; instagram_handle?: string | null }, items: T[]) {
-  const username = host.username.toLowerCase();
+export function hostEvents<T extends Pick<AdminCollectedEvent, 'signup_url' | 'source_url' | 'channel'>>(host: { username: string | null; channel: string | null; instagram_handle?: string | null }, items: T[]) {
+  const username = host.username?.toLowerCase();
   const channel = host.channel?.toLowerCase();
   const instagram = host.instagram_handle?.toLowerCase();
-  return items.filter((e) => contactOf(e).telegram_username?.toLowerCase() === username || (!!channel && e.channel.toLowerCase() === channel)
+  return items.filter((e) => (!!username && contactOf(e).telegram_username?.toLowerCase() === username) || (!!channel && e.channel.toLowerCase() === channel)
     || (!!instagram && instagramOf(e.channel.toLowerCase()) === instagram));
 }
 

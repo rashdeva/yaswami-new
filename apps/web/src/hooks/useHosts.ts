@@ -84,6 +84,6 @@ export function usePracticeSignup() {
   return (host: Pick<HostListItem, 'id' | 'username'>, practice: Pick<Practice, 'id' | 'title'>) => {
     track('practice_signup_clicked', { host_id: host.id, title: practice.title, authed });
     if (authed) api.signUpForPractice(host.id, practice.id).catch(() => {});
-    openExternal(practiceSignupUrl(host.username, practice.title));
+    if (host.username) openExternal(practiceSignupUrl(host.username, practice.title));
   };
 }
