@@ -6,7 +6,7 @@ import type { CollectedEventItem, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, AdminGuestUpdateInput, CityCreateInput, CityUpdateInput,
   CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
-  TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput, BlastCreateInput, BlastRecipientsInput,
+  TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput, BlastCreateInput, BlastRecipientsInput, ChannelPostCreateInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
 import type { Ctx } from './audit.ts';
@@ -18,6 +18,7 @@ import {
 } from './inbox.ts';
 import { createPractice, createProduct } from './maker.ts';
 import { collectedUrl, eventUrl } from './notifications.ts';
+import { createChannelPost } from './channel-posts.ts';
 import * as hs from './host-searches.ts';
 import * as pf from './practice-feedback.ts';
 import * as s from './services.ts';
@@ -245,6 +246,11 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
     title: 'Edit my organizer profile', asUser: true, shape: HostSelfUpdateInput.shape,
     description: `Set what the organizer gives a guest for leaving feedback (\`feedback_bonus\`, e.g. a discount on the next visit), in their own words; null removes it. It is shown on their page and to the guest after feedback; the organizer honours it themselves — the service does not check or pay it. The bonus is for any feedback, not for a good one. Call only when the organizer asked for it. ${NOT_HOST}`,
   }, (a, me, db) => pf.updateHostSelf(db, me, a));
+
+  tool('hosts_channel_posts_create', {
+    title: 'Publish a post to my Telegram channel', asUser: true, shape: ChannelPostCreateInput.shape,
+    description: `Publish a ready-made post to the organizer's own Telegram channel through our bot and pin it when the bot may. welcome: "we are now on Я с вами", the upcoming schedule and one button to the organizer page. The channel is connected when the organizer adds the bot as an admin with \`channel_connect_url\` from hosts_get_self. It posts publicly in their channel: call only when the organizer asked for it. Errors: channel_not_connected, telegram_failed (the bot cannot post there). ${NOT_HOST}`,
+  }, (a, me, db) => createChannelPost(db, me, a));
 
   tool('collected_events_signup', {
     title: 'Sign up for a catalogue event', asUser: true, shape: { collected_event_id },

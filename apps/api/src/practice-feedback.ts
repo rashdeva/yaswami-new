@@ -14,6 +14,7 @@ import type { Ctx } from './audit.ts';
 import { audited } from './audit.ts';
 import type { Db } from './db/client.ts';
 import { hosts, practiceFeedback, practices, practiceSignups, users } from './db/schema.ts';
+import { channelConnectUrl } from './channel-posts.ts';
 import { hostFeedbackUrl } from './feedback.ts';
 import { alertTeam } from './inbox.ts';
 import { notify, sendCard } from './notifications.ts';
@@ -226,7 +227,7 @@ async function ownHost(db: Db, actor: User) {
   return host;
 }
 
-const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
+const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id), channel_connect_url: channelConnectUrl() });
 
 /** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));

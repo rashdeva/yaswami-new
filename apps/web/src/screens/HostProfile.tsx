@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CollectedEventItem, HostItem, ProductItem } from '@yaswami/core';
 import { collectedBadges, collectedPath, collectedTime, topicIcon, topicSlug } from '@yaswami/core';
+import { ChannelPostCard } from '../components/ChannelPostCard.tsx';
 import { EventRow } from '../components/EventRow.tsx';
 import { MediaViewer } from '../components/MediaViewer.tsx';
 import { PracticeRow } from '../components/PracticeRow.tsx';
@@ -90,6 +91,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
       )}
       {events && loaded && !host.events.length && !host.products.length && host.upcoming_count === 0 && <p className="note">Ближайших событий нет — напишите, чтобы узнать расписание.</p>}
 
+      {loaded && own && <ChannelPostCard />}
       {loaded && <HostFeedback host={host} own={own} />}
 
       {host.photos.length > 0 && (

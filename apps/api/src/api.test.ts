@@ -403,7 +403,7 @@ test('MCP: список инструментов, создание событи�
     'cities_list', 'collected_events_claim', 'collected_events_get', 'collected_events_list', 'collected_events_signup', 'contacts_list',
     'events_create', 'events_get', 'events_list', 'events_rsvp', 'events_ticket_types_create', 'events_ticket_types_delete',
     'events_ticket_types_update', 'events_update', 'host_searches_create', 'host_searches_delete', 'host_searches_list', 'host_searches_matches_list', 'host_searches_run', 'host_searches_update',
-    'hosts_get', 'hosts_get_self', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
+    'hosts_channel_posts_create', 'hosts_get', 'hosts_get_self', 'hosts_list', 'hosts_practices_signup', 'hosts_update_self', 'me_collected_list', 'practices_create', 'products_create', 'products_get', 'products_list', 'search', 'showcase_get', 'sources_add', 'topics_list', 'users_get_self', 'users_update_self',
   ]);
   const create = tools.find((t: { name: string }) => t.name === 'events_create');
   assert.deepEqual(create.inputSchema.required.sort(), ['kind', 'name', 'start_at', 'timezone']);
@@ -2352,7 +2352,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url, channel_connect_url: bot.username ? `https://t.me/${bot.username}?startchannel=true&admin=post_messages+edit_messages` : null });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   assert.deepEqual([(await call(tma(G1, `P${G1}`), 'PATCH', '/me/host', { feedback_bonus: 'x' })).status, (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).status], [403, 403]);
@@ -3812,6 +3812,7 @@ test('парность: у каждого инструмента MCP есть м
     hosts_practices_signup: 'POST /hosts/:id/practices/signup',
     hosts_get_self: 'GET /me/host',
     hosts_update_self: 'PATCH /me/host',
+    hosts_channel_posts_create: 'POST /me/host/channel-posts',
     collected_events_claim: 'POST /collected-events/:id/claim',
     collected_events_signup: 'POST /collected-events/:id/signup',
     topics_list: 'GET /topics',
@@ -4522,4 +4523,74 @@ test('событие, которое организатор завёл сам, �
   await db.update(eventsTable).set({ showcase_status: 'published' }).where(eq(eventsTable.id, 'qigonfitness-93-0'));
   assert.deepEqual(await feed(), ['qigonfitness-94-0']);
   await db.delete(eventsTable).where(eq(eventsTable.id, ((await created.json()) as EventView).event.id));
+});
+
+test('Пост в канал: предложение при подтверждении профиля, подключение канала через my_chat_member, превью, публикация и закрепление', async () => {
+  const [H, G] = [9701, 9702];
+  const [CH, OTHER] = [-1009700000001, -1009700000002];
+  bot.username = 'yaswami_bot';
+  try {
+    const [host] = await db.insert(hosts).values({ telegram_id: H, username: 'labroom_danang', name: 'Labroom', status: 'published' }).returning();
+    sent.length = 0;
+    // Организатор вошёл — профиль подтверждён, бот предлагает опубликовать расписание (отправка — в фоне от входа).
+    await call(tma(H, `P${H}`), 'GET', '/me');
+    await call(tma(G, `P${G}`), 'GET', '/me');
+    const to = (chat: number) => sent.filter(([m, b]) => m === 'sendMessage' && b.chat_id === chat).map(([, b]) => b);
+    for (let i = 0; i < 50 && !to(H).length; i++) await new Promise((r) => setTimeout(r, 10));
+    const connect = 'https://t.me/yaswami_bot?startchannel=true&admin=post_messages+edit_messages';
+    assert.equal(to(H)[0]?.reply_markup.inline_keyboard[0][0].url, connect);
+    assert.equal(to(G).length, 0, 'не организатору не предлагаем');
+    assert.equal(((await (await call(tma(H, `P${H}`), 'GET', '/me/host')).json()) as { channel_connect_url: string }).channel_connect_url, connect);
+
+    // Канала нет — публиковать некуда; не организатору — отказ.
+    const post = (id: number, body: object = {}) => call(tma(id, `P${id}`), 'POST', '/me/host/channel-posts', body);
+    assert.deepEqual(await (await post(H)).json(), { error: 'channel_not_connected' });
+    assert.equal((await post(G)).status, 403);
+
+    const member = (from: number, chat: number, status: string, rights: object = {}) => handleUpdate(db, {
+      update_id: 3, my_chat_member: { chat: { id: chat, type: 'channel', title: 'Labroom Danang', username: 'Labroom_Danang' }, from: { id: from }, date: 0, old_chat_member: { status: 'left' }, new_chat_member: { status, ...rights } },
+    });
+    // Бота добавил не организатор — связи нет, ему объясняют.
+    await member(G, OTHER, 'administrator', { can_post_messages: true });
+    assert.match(to(G).at(-1)!.text, /может организатор/);
+    assert.deepEqual(await (await post(H, { chat_id: OTHER })).json(), { error: 'channel_not_connected' });
+
+    // Добавил организатор с правом публиковать и закреплять: превью поста и кнопка «Опубликовать».
+    sent.length = 0;
+    await member(H, CH, 'administrator', { can_post_messages: true, can_edit_messages: true });
+    const [intro, preview, ask] = to(H);
+    assert.match(intro!.text, /Labroom Danang/);
+    const hostButton = `https://t.me/yaswami_bot/app?startapp=h_${host!.id.replaceAll('-', '')}`;
+    assert.match(preview!.text, /Теперь мы в «Я с вами»/);
+    assert.equal(preview!.reply_markup.inline_keyboard[0][0].url, hostButton);
+    assert.equal(ask!.reply_markup.inline_keyboard[0][0].callback_data, `chpost:${CH}`);
+
+    // Чужое нажатие той же кнопки в канал ничего не шлёт.
+    const press = (from: number) => handleUpdate(db, { update_id: 4, callback_query: { id: 'q', from: { id: from, first_name: 'x' }, data: `chpost:${CH}` } });
+    await press(G);
+    assert.equal(to(CH).length, 0);
+    // Организатор нажал: пост в канале, бот его закрепил и прислал ссылку.
+    await press(H);
+    assert.equal(to(CH).length, 1);
+    assert.equal(to(CH)[0].reply_markup.inline_keyboard[0][0].url, hostButton);
+    const pin = sent.find(([m]) => m === 'pinChatMessage')![1];
+    assert.equal(pin.chat_id, CH);
+    assert.equal(to(H).at(-1)!.text, `Опубликовано и закреплено: https://t.me/labroom_danang/${pin.message_id}`);
+
+    // Та же операция через HTTP.
+    const res = await post(H, { template: 'welcome' });
+    assert.equal(res.status, 201);
+    const body = (await res.json()) as { message_id: number };
+    assert.deepEqual(body, { template: 'welcome', chat_id: CH, chat_title: 'Labroom Danang', message_id: body.message_id, url: `https://t.me/labroom_danang/${body.message_id}`, pinned: true });
+
+    // Права закреплять нет — пост выходит, закрепляет организатор.
+    await member(H, CH, 'administrator', { can_post_messages: true });
+    assert.equal(((await (await post(H)).json()) as { pinned: boolean }).pinned, false);
+    // Бота убрали из канала — связь снята.
+    await member(H, CH, 'left');
+    assert.deepEqual(await (await post(H)).json(), { error: 'channel_not_connected' });
+    await db.delete(hosts).where(eq(hosts.id, host!.id));
+  } finally {
+    bot.username = null;
+  }
 });

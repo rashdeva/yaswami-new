@@ -280,6 +280,18 @@ export const hosts = pgTable(
   (t) => [index('hosts_username_idx').on(t.username)],
 );
 
+// Канал организатора для Постов в канал (channel-posts.ts): бот — админ канала, добавил его этот организатор.
+// Строку пишет my_chat_member (bot.ts), когда наш пользователь-организатор выдал боту право публиковать; бота убрали
+// или лишили права — строка удаляется. В core типа нет: наружу уходит только опубликованный пост.
+export const hostChannels = pgTable('host_channels', {
+  chat_id: telegramId('chat_id').primaryKey(), // id канала в Telegram (-100…)
+  host_id: uuid().notNull().references(() => hosts.id, { onDelete: 'cascade' }),
+  title: text().notNull(),
+  username: text(), // публичный канал — без @; null — частный, ссылка на пост вида t.me/c/…
+  can_pin: boolean().notNull(), // в канале закрепить может админ с правом can_edit_messages
+  created_at: at('created_at').notNull().defaultNow(),
+}, (t) => [index('host_channels_host_idx').on(t.host_id)]);
+
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 // Фото, которые храним у себя, — прямо в базе (ADR-0003). Только превью: JPEG ~320px, десятки килобайт, без оригиналов.

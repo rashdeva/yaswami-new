@@ -3,6 +3,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { IdentityProvider as Provider, JoinedVia, User } from '@yaswami/core';
+import { offerChannelPost } from './channel-posts.ts';
 import { dropHostPitch } from './inbox.ts';
 import type { Db } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
@@ -56,6 +57,8 @@ export async function upsertUser(db: Db, tg: TelegramUser, arrival?: Arrival): P
   const linked = await db.update(hosts).set({ user_id: user!.id }).where(and(eq(hosts.telegram_id, tg.id), isNull(hosts.user_id))).returning({ id: hosts.id });
   // Организатор вошёл — агент для организаторов своего добился: уговаривать его больше нечего.
   if (linked.length) await dropHostPitch(db, tg.id);
+  // …и может сразу рассказать о себе в своём канале (Пост в канал). Вход не ждёт отправки.
+  if (linked.length) void offerChannelPost(tg.id);
   // Аватар сохраняем в фоне: вход не ждёт загрузки картинки.
   void saveUserPhoto(db, user!.id, tg.id);
   return user!;
