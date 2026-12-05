@@ -8,7 +8,7 @@ import { Avatar } from '../components/Avatar.tsx';
 import { ChannelPostSheet } from '../components/ChannelPostSheet.tsx';
 import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
-import { useHost } from '../hooks/useHosts.ts';
+import { emptyPage, useHost } from '../hooks/useHosts.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { shareHost } from '../share.ts';
 import { HostProfile } from './HostProfile.tsx';
@@ -99,7 +99,7 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
       lead={(
         <>
           {onPeople && <PeopleSearchCard onOpen={onPeople} />}
-          {!host.practices.length && !host.products.length && !host.events.length && (
+          {emptyPage(host) && (
             <p className="note">Страница пока пустая: добавьте услугу, товар или событие — и её увидят в «Услугах».</p>
           )}
           <div className="profile-share">

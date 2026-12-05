@@ -533,6 +533,15 @@ test('собранные события: витрина без входа, за�
   assert.equal((await app.request('/me', { headers: { cookie: session } })).status, 401);
 });
 
+test('страница без ника (ADR-0016): открывается, а «Связаться» и запись на услугу — только с ником', async () => {
+  const [h] = await addHost({ username: null, name: 'Без ника', status: 'published' });
+  const [practice] = await db.insert(practicesTable).values({ host_id: h!.id, title: 'Йога утром', topic: 'йога', description: '', price: null, status: 'published', position: 0 }).returning();
+  const page = (await (await app.request(`/hosts/${h!.id}`)).json()) as HostItem;
+  assert.deepEqual([page.username, page.contact_url, page.practices.map((p) => p.title)], [null, null, ['Йога утром']]);
+  assert.equal((await call(tma(9801, 'Гость'), 'POST', `/hosts/${h!.id}/practices/signup`, { practice_id: practice!.id })).status, 404);
+  await db.delete(hosts).where(eq(hosts.id, h!.id));
+});
+
 test('каталог организаторов: с событиями или Practice из наших тем, страница с событиями', async () => {
   await db.delete(eventsTable).where(isNotNull(eventsTable.external_id));
   await db.delete(hosts);

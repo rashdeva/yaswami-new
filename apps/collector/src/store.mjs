@@ -379,7 +379,7 @@ export function createStore(url) {
      */
     staleProfiles: (days, limit) => sql`
       select username, telegram_id, summary is not null as has_summary from hosts
-      where telegram_id is not null and status <> 'rejected'
+      where telegram_id is not null and username is not null and status <> 'rejected' -- без ника в Telegram смотреть нечего
         and (profiled_at is null or profiled_at < now() - make_interval(days => ${days}))
       order by profiled_at nulls first limit ${limit}`,
     /**
@@ -441,7 +441,7 @@ export function createStore(url) {
     /** Организаторы-люди, чей аватар не смотрели дольше `days` дней, кроме отклонённых. */
     staleAvatars: (days, limit) => sql`
       select id, username, telegram_id from hosts
-      where telegram_id is not null and status <> 'rejected'
+      where telegram_id is not null and username is not null and status <> 'rejected' -- без ника в Telegram смотреть нечего
         and (photo_checked_at is null or photo_checked_at < now() - make_interval(days => ${days}))
       order by photo_checked_at nulls first limit ${limit}`,
     /** Аватар — адрес в бакете или null (фото убрали или скрыли); смотрели — сейчас. */

@@ -529,6 +529,10 @@ export async function listCollectedForAdmin(db: Db, { status, before }: Collecte
  * `status` — решение модератора. approved: событие встаёт в очередь обработки и выйдет в афишу, когда она закончится
  * (уже обработанное — сразу). rejected: не выводится нигде; так же снимается с публикации опубликованное.
  */
+/** Host по нику контакта — так же его находит сборщик (store.mjs): найденный в Telegram раньше заготовки команды. */
+const hostIdByNick = (nick: string | null) =>
+  sql<string | null>`(select ${hosts.id} from ${hosts} where ${hosts.username} = lower(${nick}) order by ${hosts.telegram_id} is null, ${hosts.created_at} limit 1)`;
+
 export async function updateCollectedEvent(db: Db, slug: string, { status, city_id, ...fields }: CollectedUpdateInput): Promise<AdminCollectedEvent> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select().from(events).where(and(eq(events.id, slug), submitted)).for('update');
@@ -538,6 +542,8 @@ export async function updateCollectedEvent(db: Db, slug: string, { status, city_
     const columns = externalEventColumns({ ...extractedOf(row), ...fields });
     await tx.update(events).set({
       ...columns,
+      // Команда поправила контакт — событие переходит на страницу нового контакта.
+      ...(columns.telegram_username !== row.telegram_username ? { host_id: hostIdByNick(columns.telegram_username) } : {}),
       // Время не трогали — «время уточняется» остаётся как было: полночь у события организатора — это полночь.
       ...(fields.starts_at === undefined ? { time_tbd: row.time_tbd } : {}),
       updated_at: new Date(), rev: sql`${events.rev} + 1`,
@@ -851,7 +857,8 @@ async function assertCanCreate(tx: Tx, actor: User) {
 /**
  * Организатор подтверждает, что внешнее событие — его: строка получает хозяина и запись в Ясвами (ADR-0014), копии нет.
  * Событие остаётся в афише с тем же адресом и решением команды; нажавшие «Записаться» уже его гости (`pending_approval`).
- * Право подтверждает username в Telegram: он же указан в анонсе как контакт для записи.
+ * Право — по странице события (`host_id`): она этого человека — привязана к нему или к его Telegram id. Страницы ещё нет
+ * или это заготовка без Telegram id — по нику, указанному в анонсе контактом для записи.
  */
 export async function claimCollectedEvent(db: Db, actor: User, slug: string): Promise<EventView> {
   return db.transaction(async (tx) => {
@@ -859,12 +866,11 @@ export async function claimCollectedEvent(db: Db, actor: User, slug: string): Pr
     const [row] = found ? await tx.select().from(events).where(eq(events.id, found.id)).for('update') : [];
     if (!row || !row.showcase_status || !CLAIMABLE.includes(row.showcase_status)) throw new AppError('not_found', 404);
     if (row.user_id !== null) throw new AppError('already_claimed', 409);
-    if (!actor.username || row.telegram_username !== actor.username.toLowerCase()) throw new AppError('forbidden', 403);
-    // Username в Telegram освобождается и достаётся другому: если сборщик уже знает организатора по числовому id или
-    // профиль подтвердил другой пользователь, одного совпадения имени мало.
-    const [host] = await tx.select({ telegram_id: hosts.telegram_id, user_id: hosts.user_id }).from(hosts).where(eq(hosts.username, row.telegram_username));
-    if (host?.user_id && host.user_id !== actor.id) throw new AppError('forbidden', 403);
-    if (host?.telegram_id && host.telegram_id !== (await telegramIdOf(tx as unknown as Db, actor.id))) throw new AppError('forbidden', 403);
+    // Ник в Telegram освобождается и достаётся другому: если страница уже знает человека по id, одного совпадения ника мало.
+    const [host] = row.host_id ? await tx.select({ telegram_id: hosts.telegram_id, user_id: hosts.user_id }).from(hosts).where(eq(hosts.id, row.host_id)) : [];
+    const mine = !!host && (host.user_id === actor.id || (host.telegram_id !== null && host.telegram_id === (await telegramIdOf(tx, actor.id))));
+    const byNick = !host?.user_id && !host?.telegram_id && !!actor.username && row.telegram_username === actor.username.toLowerCase();
+    if (!mine && !byNick) throw new AppError('forbidden', 403);
 
     // Лимит бесплатных событий здесь не проверяется: подтверждение — вход организатора в Ясвами, а не новое событие.
     // По той же причине не нужна и возможность создавать события: подтвердивший её получает — дальше он создаёт сам.
@@ -998,14 +1004,14 @@ async function withSignups(db: Db, items: CollectedEventItem[]): Promise<Collect
 
 export async function me(db: Db, actor: User): Promise<Me> {
   const signups = await pendingOf(db, actor);
-  const claimable = actor.username
-    ? await db
-        .select()
-        .from(events)
-        .where(and(eq(events.telegram_username, actor.username.toLowerCase()), isNull(events.user_id), upcomingCollected,
-          inArray(events.showcase_status, CLAIMABLE)))
-        .orderBy(asc(events.start_at))
-    : [];
+  // «Это ваши?» — события на его странице и с его ником контактом; право проверит claimCollectedEvent.
+  const mine = or(
+    inArray(events.host_id, db.select({ id: hosts.id }).from(hosts).where(eq(hosts.user_id, actor.id))),
+    actor.username ? eq(events.telegram_username, actor.username.toLowerCase()) : undefined,
+  );
+  const claimable = await db.select().from(events)
+    .where(and(mine, isNull(events.user_id), upcomingCollected, inArray(events.showcase_status, CLAIMABLE)))
+    .orderBy(asc(events.start_at));
   return {
     user: { id: actor.id, first_name: actor.first_name, username: actor.username },
     features: featuresOf(actor),
@@ -1061,7 +1067,7 @@ export async function ownHost(db: Db | Tx, actor: User, city_id?: string): Promi
   const find = async (): Promise<HostRecord | undefined> => {
     const [linked] = await db.select().from(hosts).where(eq(hosts.user_id, actor.id));
     if (linked) return linked;
-    const telegram_id = await telegramIdOf(db as Db, actor.id);
+    const telegram_id = await telegramIdOf(db, actor.id);
     if (telegram_id !== null) {
       const [collected] = await db.update(hosts).set({ user_id: actor.id }).where(eq(hosts.telegram_id, telegram_id)).returning();
       if (collected) return collected;

@@ -79,6 +79,9 @@ export function useHost(id: string) {
  * иначе браузер сочтёт новую вкладку всплывающим окном.
  * ponytail: без входа запись не сохраняется (нажатие видно только в аналитике); вход перед записью — когда заявки начнут подтверждать.
  */
+/** На странице пока нечего показать в «Услугах»: ни услуг, ни товаров, ни событий. */
+export const emptyPage = (host: Pick<HostItem, 'practices' | 'products' | 'events'>) => !host.practices.length && !host.products.length && !host.events.length;
+
 export function usePracticeSignup() {
   const { authed } = useSession();
   return (host: Pick<HostListItem, 'id' | 'username'>, practice: Pick<Practice, 'id' | 'title'>) => {

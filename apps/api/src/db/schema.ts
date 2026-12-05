@@ -461,7 +461,7 @@ export const contacts = pgTable(
 );
 
 // Заход вошедшего пользователя на событие. Строка на каждый заход: по ним считается аудитория
-// организатора (events.user_id; у внешних — hosts по telegram_username) и кто кого привёл (referrer_id).
+// организатора (events.user_id; у внешних — hosts.user_id по events.host_id) и кто кого привёл (referrer_id).
 // ponytail: журнал без свёртки; когда вырастет — сворачивать в (user, событие, первый/последний заход).
 export const visits = pgTable(
   'visits',

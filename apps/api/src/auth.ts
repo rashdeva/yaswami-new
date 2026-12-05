@@ -4,7 +4,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { IdentityProvider as Provider, JoinedVia, User } from '@yaswami/core';
 import { dropHostPitch } from './inbox.ts';
-import type { Db } from './db/client.ts';
+import type { Db, Tx } from './db/client.ts';
 import type { TokenScope } from './db/schema.ts';
 import { apiTokens, hosts, userActivity, userIdentities, users } from './db/schema.ts';
 import { saveUserPhoto } from './photos.ts';
@@ -112,12 +112,12 @@ export async function userIdByTelegram(db: Db, telegramId: number): Promise<numb
  * Куда писать человеку в Telegram: его Telegram id. null — вошёл без Telegram, бот ему не напишет.
  * Единственный способ перейти от пользователя к Telegram: users.id — не Telegram id (ADR-0008).
  */
-export async function telegramIdOf(db: Db, userId: number): Promise<number | null> {
+export async function telegramIdOf(db: Db | Tx, userId: number): Promise<number | null> {
   return (await telegramIdsOf(db, [userId])).get(userId) ?? null;
 }
 
 /** То же для многих: пользователь → Telegram id; кого нет в ответе — тот без Telegram. */
-export async function telegramIdsOf(db: Db, userIds: number[]): Promise<Map<number, number>> {
+export async function telegramIdsOf(db: Db | Tx, userIds: number[]): Promise<Map<number, number>> {
   if (!userIds.length) return new Map();
   const rows = await db.select({ user_id: userIdentities.user_id, subject: userIdentities.subject }).from(userIdentities)
     .where(and(eq(userIdentities.provider, 'telegram'), inArray(userIdentities.user_id, userIds)));
