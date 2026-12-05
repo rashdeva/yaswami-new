@@ -9,27 +9,41 @@ import { bot } from './telegram.ts';
 
 interface Card { title: string; caption: string; url: string; photo?: string | null; video?: string | null; actions?: { text: string; callback_data: string }[] }
 
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 /**
- * Карточка — как InlineQueryResult: ролик, если есть и обложка (Telegram требует превью), иначе фото, иначе текст.
- * Кнопка — ссылка на мини-приложение, а не web_app: кнопки web_app в чужих чатах не работают.
+ * Rich-сообщение (Bot API 10.1–10.3): обложка, подпись и кнопки-ответы — внутри самого сообщения, а не рядом с ним.
+ * Медиа — отдельным блоком по HTTPS-адресу.
+ */
+const richHtml = (card: Card) => [
+  ...(card.photo ? [`<img src="${esc(card.photo)}"/>`] : []),
+  ...card.caption.split('\n').map((line, i) => (i === 0 ? `<p><b>${esc(line)}</b></p>` : `<p>${esc(line)}</p>`)),
+  `<tg-button-row align="left">${card.actions!.map((a) => `<tg-button type="callback_data" data="${esc(a.callback_data)}">${esc(a.text)}</tg-button>`).join('')}</tg-button-row>`,
+].join('');
+
+/**
+ * Карточка — как InlineQueryResult. С ответами — rich-сообщение с кнопками в теле; иначе ролик (если есть и обложка:
+ * Telegram требует превью), фото или текст. Под сообщением всегда одна кнопка — «Открыть в Ясвами»: ссылка на
+ * мини-приложение, а не web_app — кнопки web_app в чужих чатах не работают.
  */
 async function prepare(db: Db, actor: User, card: Card): Promise<PreparedShareMessage> {
   const user_id = await telegramIdOf(db, actor.id);
   if (!user_id) throw new AppError('no_telegram', 409); // делиться карточкой можно только из Telegram
-  // Кнопки-ответы — рядом, главная «Открыть» — одна внизу.
-  const inline_keyboard = [...(card.actions ? [card.actions] : []), [{ text: 'Открыть в Ясвами', url: card.url }]];
-  const base = { id: 'share', title: card.title, reply_markup: { inline_keyboard } };
-  const result = card.video && card.photo
-    ? { ...base, type: 'video', video_url: card.video, mime_type: 'video/mp4', thumbnail_url: card.photo, caption: card.caption }
-    : card.photo
-      ? { ...base, type: 'photo', photo_url: card.photo, thumbnail_url: card.photo, caption: card.caption }
-      : { ...base, type: 'article', input_message_content: { message_text: card.caption } };
-  const save = (result: object) => bot.call('savePreparedInlineMessage', { user_id, result, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true });
-  let res = await save(result);
-  // Картинку или ролик Telegram не забрал (не JPEG, велик, адрес не отвечает) — та же карточка текстом.
-  if (!res.ok && result.type !== 'article') res = await save({ ...base, type: 'article', input_message_content: { message_text: card.caption } });
-  if (!res.ok) throw new AppError('share_unavailable', 503); // фронт тогда делится ссылкой, как раньше
-  return res.result as PreparedShareMessage;
+  const base = { id: 'share', title: card.title, reply_markup: { inline_keyboard: [[{ text: 'Открыть в Ясвами', url: card.url }]] } };
+  const text = { ...base, type: 'article', input_message_content: { message_text: card.caption } };
+  const tries = [
+    ...(card.actions ? [{ ...base, type: 'article', thumbnail_url: card.photo ?? undefined, input_message_content: { rich_message: { html: richHtml(card) } } }] : []),
+    ...(card.video && card.photo ? [{ ...base, type: 'video', video_url: card.video, mime_type: 'video/mp4', thumbnail_url: card.photo, caption: card.caption }]
+      : card.photo ? [{ ...base, type: 'photo', photo_url: card.photo, thumbnail_url: card.photo, caption: card.caption }] : []),
+    text,
+  ];
+  // Не прошло (rich-сообщение не принято, картинку Telegram не забрал) — следующее, попроще; последнее — текст.
+  for (const result of tries) {
+    const res = await bot.call('savePreparedInlineMessage', { user_id, result, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true });
+    if (res.ok) return res.result as PreparedShareMessage;
+    console.error(`share ${'input_message_content' in result && 'rich_message' in result.input_message_content ? 'rich' : result.type}: ${res.description}`);
+  }
+  throw new AppError('share_unavailable', 503); // фронт тогда делится ссылкой, как раньше
 }
 
 const ANSWERS: Record<RsvpStatus, { button: string; done: string }> = {
@@ -38,7 +52,7 @@ const ANSWERS: Record<RsvpStatus, { button: string; done: string }> = {
   declined: { button: 'Не пойду', done: 'Отметил: не пойдёте' },
 };
 
-/** Событие Ясвами. Под карточкой — ответы «Пойду / Думаю / Не пойду» прямо в чате. В ссылке — кто поделился (`-r<id>`): так видно, кто кого позвал, как и в ссылке из фронта. */
+/** Событие Ясвами. В самой карточке — ответы «Пойду / Думаю / Не пойду». В ссылке — кто поделился (`-r<id>`): так видно, кто кого позвал, как и в ссылке из фронта. */
 export async function shareEvent(db: Db, actor: User, id: string): Promise<PreparedShareMessage> {
   const { event, cover_url } = await getEvent(db, actor, id);
   const title = `${TEMPLATES[event.kind].emoji} ${event.name}`;
