@@ -700,7 +700,7 @@ h2.today { color: var(--btn); }
 /* Шапка профиля без страницы организатора: аватарка из Telegram на месте фото мастера. */
 .hero .avatar.big { margin-top: 22px; background: rgba(255, 255, 255, .22); color: #fff; }
 .hero.nb .avatar.big { margin-top: 0; }
-.profile-share { margin: 12px 16px 0; }
+.profile-share { margin: 12px 16px 0; display: grid; gap: 8px; }
 .profile-share .cta { width: 100%; }
 /* Фото мастера и аватарка в шапке страницы и профиля — крупно: это лицо страницы. */
 .hero .face, .hero .avatar.big { width: 96px; height: 96px; }

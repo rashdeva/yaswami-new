@@ -14,9 +14,9 @@ ${when(event.start_at, event.timezone)}`, toast);
 export const shareCollectedEvent = (id: string, link: string, text: string, toast: (text: string) => void) =>
   shareCard(() => api.shareCollected(id), link, text, toast);
 
-/** Страница мастера — тоже карточкой. */
-export const shareHost = (id: string, link: string, text: string, toast: (text: string) => void) =>
-  shareCard(() => api.shareHost(id), link, text, toast);
+/** Страница мастера — тоже карточкой. С `post` — пост в свой канал: свой текст и подпись кнопки. */
+export const shareHost = (id: string, link: string, text: string, toast: (text: string) => void, post?: { text: string; button_text: string }) =>
+  shareCard(() => api.shareHost(id, post), link, post?.text ?? text, toast);
 
 /**
  * В Telegram — карточкой: бот готовит сообщение с обложкой или роликом и кнопкой (share.ts в API), человек выбирает чат.

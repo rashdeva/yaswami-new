@@ -1,5 +1,5 @@
 // «Поделиться» карточкой: бот сохраняет сообщение для человека, мини-приложение отправляет его в выбранный чат.
-import type { PreparedShareMessage, RsvpStatus, User } from '@yaswami/core';
+import type { HostShareInput, PreparedShareMessage, RsvpStatus, User } from '@yaswami/core';
 import { collectedWhen, TEMPLATES } from '@yaswami/core';
 import { telegramIdOf, upsertUser, type TelegramUser } from './auth.ts';
 import type { Db } from './db/client.ts';
@@ -7,7 +7,7 @@ import { collectedUrl, eventUrl, when } from './notifications.ts';
 import { AppError, getCollectedEvent, getEvent, getHost, rsvpEvent } from './services.ts';
 import { bot } from './telegram.ts';
 
-interface Card { title: string; caption: string; url: string; photo?: string | null; video?: string | null; actions?: { text: string; callback_data: string }[] }
+interface Card { title: string; caption: string; url: string; button?: string; photo?: string | null; video?: string | null; actions?: { text: string; callback_data: string }[] }
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -29,7 +29,7 @@ const richHtml = (card: Card) => [
 async function prepare(db: Db, actor: User, card: Card): Promise<PreparedShareMessage> {
   const user_id = await telegramIdOf(db, actor.id);
   if (!user_id) throw new AppError('no_telegram', 409); // делиться карточкой можно только из Telegram
-  const base = { id: 'share', title: card.title, reply_markup: { inline_keyboard: [[{ text: 'Открыть в Ясвами', url: card.url }]] } };
+  const base = { id: 'share', title: card.title, reply_markup: { inline_keyboard: [[{ text: card.button ?? 'Открыть в Ясвами', url: card.url }]] } };
   const text = { ...base, type: 'article', input_message_content: { message_text: card.caption } };
   const tries = [
     ...(card.actions ? [{ ...base, type: 'article', thumbnail_url: card.photo ?? undefined, input_message_content: { rich_message: { html: richHtml(card) } } }] : []),
@@ -69,11 +69,15 @@ export async function shareCollectedEvent(db: Db, actor: User, id: string): Prom
   return prepare(db, actor, { title: e.title, caption, url: collectedUrl(e.id), photo: e.cover_url, video });
 }
 
-/** Страница мастера: фото сообщества, иначе аватар; имя и «о себе». Кнопка открывает её в мини-приложении. */
-export async function shareHost(db: Db, actor: User, id: string): Promise<PreparedShareMessage> {
+/**
+ * Страница мастера: аватар (не фото сообщества — то снимок из канала, а делятся человеком); имя и «о себе».
+ * Пост в свой канал — со своим текстом и подписью кнопки (`input`). Кнопка открывает страницу в мини-приложении.
+ */
+export async function shareHost(db: Db, actor: User, id: string, input: HostShareInput = {}): Promise<PreparedShareMessage> {
   const h = await getHost(db, id);
   const url = bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=h_${h.id.replaceAll('-', '')}` : h.url;
-  return prepare(db, actor, { title: h.name, caption: [h.name, ...(h.summary ? [h.summary] : [])].join('\n'), url, photo: h.photos[0]?.url ?? h.photo_url });
+  const caption = input.text ?? [h.name, ...(h.summary ? [h.summary] : [])].join('\n');
+  return prepare(db, actor, { title: h.name, caption, url, button: input.button_text, photo: h.photo_url });
 }
 
 /**

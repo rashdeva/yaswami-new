@@ -38,31 +38,29 @@ export function App() {
   // У публичных экранов свой нейтральный цвет; личные выставляют цвет шаблона события сами.
   if ((pathname === '/' || pathname.startsWith('/e/') || pathname.startsWith('/s/') || pathname.startsWith('/d/') || pathname === '/all' || pathname.startsWith('/hosts') || pathname.startsWith('/products') || pathname.startsWith('/services') || pathname === '/add') && kind !== 'o') setKind('o');
 
-  // Куда ведёт «назад»: событие, полка, направление, все события и профиль → витрина, организатор и раздел услуг → «Услуги», товар → товары, своё событие и поиск людей → профиль,
+  // «Назад» — туда, откуда пришли: категория → событие → мастер → событие → «назад» = мастер. Открыли по прямой ссылке
+  // (истории нет) — в раздел экрана: событие, полка, направление, все события и профиль → витрина, организатор и раздел
+  // услуг → «Услуги», товар → товары, своё событие, настройки и поиск людей → профиль, правка → событие,
   // «Добавить» → товары, услуги, профиль или витрина. null — корень (вкладки таббара).
   const here = { includeSearch: false } as const; // ?signup, ?startapp в адресе маршрут не меняют
   const section = matchRoute({ to: '/events/$id/edit/$section', ...here });
   const edit = matchRoute({ to: '/events/$id/edit', ...here });
-  const back = matchRoute({ to: '/e/$id', ...here }) || matchRoute({ to: '/s/$id', ...here }) || matchRoute({ to: '/d/$slug', ...here }) || matchRoute({ to: '/all', ...here }) || matchRoute({ to: '/my', ...here })
-    ? () => void navigate({ to: '/' })
-    // Организатор открывается и из события, и из услуг: «назад» — туда, откуда пришли; по прямой ссылке — в «Услуги».
-    : matchRoute({ to: '/hosts/$id', ...here })
-      ? canGoBack ? () => router.history.back() : () => void navigate({ to: '/services' })
-    : matchRoute({ to: '/services/$group', ...here })
-      ? () => void navigate({ to: '/services' })
-    : matchRoute({ to: '/my/settings', ...here })
-      ? () => void navigate({ to: '/my' })
+  const home: (() => unknown) | null = matchRoute({ to: '/e/$id', ...here }) || matchRoute({ to: '/s/$id', ...here }) || matchRoute({ to: '/d/$slug', ...here }) || matchRoute({ to: '/all', ...here }) || matchRoute({ to: '/my', ...here })
+    ? () => navigate({ to: '/' })
+    : matchRoute({ to: '/hosts/$id', ...here }) || matchRoute({ to: '/services/$group', ...here })
+      ? () => navigate({ to: '/services' })
     : matchRoute({ to: '/products/$id', ...here })
-      ? () => void navigate({ to: '/products' })
+      ? () => navigate({ to: '/products' })
     : section
-      ? () => void navigate({ to: '/events/$id/edit', params: { id: section.id } })
-      : edit
-        ? () => void navigate({ to: '/events/$id', params: { id: edit.id } })
-        : matchRoute({ to: '/events/$id', ...here }) || matchRoute({ to: '/people', ...here })
-          ? () => void navigate({ to: '/my' })
-          : matchRoute({ to: '/add', ...here })
-            ? () => void navigate({ to: addKind === 'product' ? '/products' : addKind === 'service' ? '/services' : hasEvents ? '/my' : '/' })
-            : null;
+      ? () => navigate({ to: '/events/$id/edit', params: { id: section.id } })
+    : edit
+      ? () => navigate({ to: '/events/$id', params: { id: edit.id } })
+    : matchRoute({ to: '/events/$id', ...here }) || matchRoute({ to: '/people', ...here }) || matchRoute({ to: '/my/settings', ...here })
+      ? () => navigate({ to: '/my' })
+    : matchRoute({ to: '/add', ...here })
+      ? () => navigate({ to: addKind === 'product' ? '/products' : addKind === 'service' ? '/services' : hasEvents ? '/my' : '/' })
+      : null;
+  const back = home && (canGoBack ? () => router.history.back() : () => void home());
   useTelegramBack(back);
   const withTabBar = pathname === '/' || pathname === '/services' || pathname === '/products';
 

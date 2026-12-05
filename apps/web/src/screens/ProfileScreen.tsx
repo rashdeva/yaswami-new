@@ -2,9 +2,10 @@
 // Справа сверху — «поделиться» (у организатора) и шестерёнка: город, темы, уведомления и выход — в настройках.
 // Ниже, `children`, — мои события у вошедшего.
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { CollectedEventItem, ProductItem } from '@yaswami/core';
 import { Avatar } from '../components/Avatar.tsx';
+import { ChannelPostSheet } from '../components/ChannelPostSheet.tsx';
 import { HeroButton } from '../components/HeroButton.tsx';
 import { hostLink } from '../format.ts';
 import { useHost } from '../hooks/useHosts.ts';
@@ -86,6 +87,7 @@ interface OwnHostProps {
 /** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
 function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
+  const [posting, setPosting] = useState(false);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
   if (failed) return fallback;
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
@@ -97,7 +99,12 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
       lead={(
         <>
           {onPeople && <PeopleSearchCard onOpen={onPeople} />}
-          <div className="profile-share"><button className="cta alt" onClick={share}>Поделиться профилем</button></div>
+          <div className="profile-share">
+            <button className="cta alt" onClick={share}>Поделиться профилем</button>
+            <button className="cta alt" onClick={() => setPosting(true)}>Опубликовать пост в канал</button>
+          </div>
+          <ChannelPostSheet open={posting} name={host.name} onClose={() => setPosting(false)}
+            onPublish={(post) => { setPosting(false); shareHost(id, hostLink(id), post.text, toast, post); }} />
         </>
       )} />
   );

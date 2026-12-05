@@ -1,5 +1,5 @@
 // Клиент API. Формы запросов и ответов — из @yaswami/core, те же, что проверяет бэк.
-import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostItem, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchRunInput, HostSearchMatchList, HostSearchUpdateInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, PreparedShareMessage, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
+import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostItem, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchRunInput, HostSearchMatchList, HostSearchUpdateInput, HostShareInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, PreparedShareMessage, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
 import { track } from './analytics.ts';
 import { inTelegram, siteArrival, tg } from './tg.ts';
 
@@ -92,7 +92,7 @@ export const api = {
   signUp: (id: string) => request<CollectedEventItem>('POST', `/collected-events/${encodeURIComponent(id)}/signup`, undefined, true),
   visitCollected: (id: string) => request<void>('POST', `/collected-events/${encodeURIComponent(id)}/visit`, {} satisfies VisitInput),
   shareCollected: (id: string) => request<PreparedShareMessage>('POST', `/collected-events/${encodeURIComponent(id)}/share`),
-  shareHost: (id: string) => request<PreparedShareMessage>('POST', `/hosts/${encodeURIComponent(id)}/share`),
+  shareHost: (id: string, input?: HostShareInput) => request<PreparedShareMessage>('POST', `/hosts/${encodeURIComponent(id)}/share`, input),
   shareEvent: (id: string) => request<PreparedShareMessage>('POST', `/events/${encodeURIComponent(id)}/share`),
   visit: (id: string, ref?: number) => request<void>('POST', `/events/${encodeURIComponent(id)}/visit`, { ref } satisfies VisitInput),
   events: () => request<EventListData[]>('GET', '/events'),
