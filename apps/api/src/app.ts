@@ -119,12 +119,9 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
     .post('/', json(ProductCreateInput), async (c) => c.json(await createProduct(db, c.var.actor, c.req.valid('json')), 201));
   const userPractices: Hono<Env> = new Hono<Env>()
     .post('/', json(PracticeCreateInput), async (c) => c.json(await createPractice(db, c.var.actor, c.req.valid('json')), 201));
-  // «Поделиться» карточкой (share.ts) — тоже отдельно: глубина типов основной цепочки.
+  // Пост в канал карточкой (share.ts) — тоже отдельно: глубина типов основной цепочки.
   const shareMessages: Hono<Env> = new Hono<Env>()
-    .post('/collected-events/:id/share', async (c) => c.json(await share.shareCollectedEvent(db, c.var.actor, c.req.param('id'))))
-    .post('/events/:id/share', async (c) => c.json(await share.shareEvent(db, c.var.actor, c.req.param('id'))))
-    // без тела — обычная карточка профиля (так зовёт «Поделиться профилем»)
-    .post('/hosts/:id/share', async (c) => c.json(await share.shareHost(db, c.var.actor, c.req.param('id'), HostShareInput.parse(await c.req.json().catch(() => ({}))))));
+    .post('/hosts/:id/share', json(HostShareInput), async (c) => c.json(await share.shareHost(db, c.var.actor, c.req.param('id'), c.req.valid('json'))));
   // Разовый поиск людей (host-searches.ts) — отдельным приложением: общая цепочка упёрлась в предел глубины типов.
   const runHostSearches: Hono<Env> = new Hono<Env>()
     .post('/', json(HostSearchRunInput), async (c) => c.json(await hs.runHostSearch(db, c.var.actor, c.req.valid('json')), 201));

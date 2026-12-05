@@ -1,84 +1,40 @@
-// «Поделиться» карточкой: бот сохраняет сообщение для человека, мини-приложение отправляет его в выбранный чат.
+// Пост в свой канал карточкой: бот сохраняет сообщение для человека, мини-приложение отправляет его в выбранный чат.
+// Событием и профилем делятся обычной ссылкой (в выборе чата Telegram есть «Скопировать ссылку», у карточки — нет).
 import type { HostShareInput, PreparedShareMessage, RsvpStatus, User } from '@yaswami/core';
-import { collectedWhen, TEMPLATES } from '@yaswami/core';
 import { telegramIdOf, upsertUser, type TelegramUser } from './auth.ts';
 import type { Db } from './db/client.ts';
-import { collectedUrl, eventUrl, when } from './notifications.ts';
-import { AppError, getCollectedEvent, getEvent, getHost, rsvpEvent } from './services.ts';
+import { AppError, getHost, rsvpEvent } from './services.ts';
 import { bot } from './telegram.ts';
 
-interface Card { title: string; caption: string; url: string; button?: string; photo?: string | null; video?: string | null; actions?: { text: string; callback_data: string }[] }
-
-const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 /**
- * Rich-сообщение (Bot API 10.1–10.3): обложка, подпись и кнопки-ответы — внутри самого сообщения, а не рядом с ним.
- * Медиа — отдельным блоком по HTTPS-адресу.
+ * Пост мастера в свой канал: аватар (делятся человеком, а не снимком из канала), его текст и кнопка с его подписью —
+ * она открывает страницу в мини-приложении (ссылка, а не web_app: кнопки web_app в чужих чатах не работают).
+ * Картинку Telegram не забрал — тот же пост текстом.
  */
-const richHtml = (card: Card) => [
-  ...(card.photo ? [`<img src="${esc(card.photo)}"/>`] : []),
-  ...card.caption.split('\n').map((line, i) => (i === 0 ? `<p><b>${esc(line)}</b></p>` : `<p>${esc(line)}</p>`)),
-  `<tg-button-row align="left">${card.actions!.map((a) => `<tg-button type="callback_data" data="${esc(a.callback_data)}">${esc(a.text)}</tg-button>`).join('')}</tg-button-row>`,
-].join('');
-
-/**
- * Карточка — как InlineQueryResult. С ответами — rich-сообщение с кнопками в теле; иначе ролик (если есть и обложка:
- * Telegram требует превью), фото или текст. Под сообщением всегда одна кнопка — «Открыть в Ясвами»: ссылка на
- * мини-приложение, а не web_app — кнопки web_app в чужих чатах не работают.
- */
-async function prepare(db: Db, actor: User, card: Card): Promise<PreparedShareMessage> {
+export async function shareHost(db: Db, actor: User, id: string, { text, button_text }: HostShareInput): Promise<PreparedShareMessage> {
   const user_id = await telegramIdOf(db, actor.id);
   if (!user_id) throw new AppError('no_telegram', 409); // делиться карточкой можно только из Telegram
-  const base = { id: 'share', title: card.title, reply_markup: { inline_keyboard: [[{ text: card.button ?? 'Открыть в Ясвами', url: card.url }]] } };
-  const text = { ...base, type: 'article', input_message_content: { message_text: card.caption } };
+  const h = await getHost(db, id);
+  const url = bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=h_${h.id.replaceAll('-', '')}` : h.url;
+  const base = { id: 'share', title: h.name, reply_markup: { inline_keyboard: [[{ text: button_text, url }]] } };
   const tries = [
-    ...(card.actions ? [{ ...base, type: 'article', thumbnail_url: card.photo ?? undefined, input_message_content: { rich_message: { html: richHtml(card) } } }] : []),
-    ...(card.video && card.photo ? [{ ...base, type: 'video', video_url: card.video, mime_type: 'video/mp4', thumbnail_url: card.photo, caption: card.caption }]
-      : card.photo ? [{ ...base, type: 'photo', photo_url: card.photo, thumbnail_url: card.photo, caption: card.caption }] : []),
-    text,
+    ...(h.photo_url ? [{ ...base, type: 'photo', photo_url: h.photo_url, thumbnail_url: h.photo_url, caption: text }] : []),
+    { ...base, type: 'article', input_message_content: { message_text: text } },
   ];
-  // Не прошло (rich-сообщение не принято, картинку Telegram не забрал) — следующее, попроще; последнее — текст.
   for (const result of tries) {
     const res = await bot.call('savePreparedInlineMessage', { user_id, result, allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true });
     if (res.ok) return res.result as PreparedShareMessage;
-    console.error(`share ${'input_message_content' in result && 'rich_message' in result.input_message_content ? 'rich' : result.type}: ${res.description}`);
+    console.error(`share ${result.type}: ${res.description}`);
   }
-  throw new AppError('share_unavailable', 503); // фронт тогда делится ссылкой, как раньше
+  throw new AppError('share_unavailable', 503); // фронт тогда делится ссылкой
 }
 
+// Ответы под карточками события, которыми делились раньше (до декабря 2026): такие сообщения ещё лежат в чатах.
 const ANSWERS: Record<RsvpStatus, { button: string; done: string }> = {
   approved: { button: '✅ Пойду', done: 'Записал: вы идёте' },
   maybe: { button: '🤔 Думаю', done: 'Отметил: думаете' },
   declined: { button: 'Не пойду', done: 'Отметил: не пойдёте' },
 };
-
-/** Событие Ясвами. В самой карточке — ответы «Пойду / Думаю / Не пойду». В ссылке — кто поделился (`-r<id>`): так видно, кто кого позвал, как и в ссылке из фронта. */
-export async function shareEvent(db: Db, actor: User, id: string): Promise<PreparedShareMessage> {
-  const { event, cover_url } = await getEvent(db, actor, id);
-  const title = `${TEMPLATES[event.kind].emoji} ${event.name}`;
-  const place = event.geo_address_json?.address;
-  const actions = (Object.keys(ANSWERS) as RsvpStatus[]).map((status) => ({ text: ANSWERS[status].button, callback_data: `rsvp:${id}:${status}:${actor.id}` }));
-  return prepare(db, actor, { title, caption: [title, `🗓 ${when(event)}`, ...(place ? [`📍 ${place}`] : [])].join('\n'), url: eventUrl(`${id}-r${actor.id}`), photo: cover_url, actions });
-}
-
-/** Событие каталога: обложка или ролик-история, иначе первое видео публикации. */
-export async function shareCollectedEvent(db: Db, actor: User, id: string): Promise<PreparedShareMessage> {
-  const e = await getCollectedEvent(db, id);
-  const caption = [e.title, `🗓 ${collectedWhen(e.starts_at)}`, ...(e.place ? [`📍 ${e.place}`] : []), ...(e.price ? [`💸 ${e.price}`] : [])].join('\n');
-  const video = e.video_url ?? e.media?.find((m) => m.type === 'video')?.url;
-  return prepare(db, actor, { title: e.title, caption, url: collectedUrl(e.id), photo: e.cover_url, video });
-}
-
-/**
- * Страница мастера: аватар (не фото сообщества — то снимок из канала, а делятся человеком); имя и «о себе».
- * Пост в свой канал — со своим текстом и подписью кнопки (`input`). Кнопка открывает страницу в мини-приложении.
- */
-export async function shareHost(db: Db, actor: User, id: string, input: HostShareInput = {}): Promise<PreparedShareMessage> {
-  const h = await getHost(db, id);
-  const url = bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=h_${h.id.replaceAll('-', '')}` : h.url;
-  const caption = input.text ?? [h.name, ...(h.summary ? [h.summary] : [])].join('\n');
-  return prepare(db, actor, { title: h.name, caption, url, button: input.button_text, photo: h.photo_url });
-}
 
 /**
  * Нажатие «Пойду / Думаю / Не пойду» под карточкой, которой поделились. Нажать может любой в чате: того, кого
