@@ -6,7 +6,7 @@
 // команда. Отзывы на события — в feedback.ts.
 import { and, desc, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import type { AdminHostFeedback, HostFeedbackUpdateInput, HostSelf, HostSelfUpdateInput, MessageMedia, Practice, User } from '@yaswami/core';
+import type { AdminHostFeedback, HostFeedbackUpdateInput, HostSelf, HostSelfUpdateInput, HostStyleSuggestion, MediaUploadInput, MessageMedia, OutgoingMedia, Practice, User } from '@yaswami/core';
 import { FEEDBACK_COMMENT_MAX, FEEDBACK_PUBLIC_RATING, FEEDBACK_TEXT_MINUTES, mediaExt } from '@yaswami/core';
 import { bucket } from './bucket.ts';
 import { telegramIdOf, userIdByTelegram } from './auth.ts';
@@ -15,6 +15,7 @@ import { audited } from './audit.ts';
 import type { Db } from './db/client.ts';
 import { hosts, practiceFeedback, practices, practiceSignups, users } from './db/schema.ts';
 import { hostFeedbackUrl } from './feedback.ts';
+import { assertAvatarUrl, suggestHostStyle, uploadHostMedia } from './host-style.ts';
 import { alertTeam } from './inbox.ts';
 import { notify, sendCard } from './notifications.ts';
 import { AppError, getHost } from './services.ts';
@@ -220,21 +221,28 @@ export async function takePracticeFeedbackText(db: Db, actor: User, { text, repl
 }
 
 /** Профиль организатора, который человек подтвердил входом. */
-async function ownHost(db: Db, actor: User) {
+export async function ownHost(db: Db, actor: User) {
   const [host] = await db.select().from(hosts).where(eq(hosts.user_id, actor.id));
   if (!host) throw new AppError('not_host', 403);
   return host;
 }
 
-const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
+type HostSelfRow = Pick<typeof hosts.$inferSelect, 'id' | 'feedback_bonus' | 'tint_color' | 'avatar_url'>;
+const toHostSelf = (h: HostSelfRow): HostSelf =>
+  ({ host_id: h.id, feedback_bonus: h.feedback_bonus, tint_color: h.tint_color, avatar_url: h.avatar_url, feedback_url: hostFeedbackUrl(h.id) });
 
-/** Свой профиль организатора: что обещано за отзыв и ссылка, по которой клиенты оставляют отзыв в боте. */
+/** Свой профиль организатора: что обещано за отзыв, стиль страницы и ссылка, по которой клиенты оставляют отзыв в боте. */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));
 
-/** Мастер правит свой профиль: что он даёт гостю за отзыв. Обещание исполняет он сам — мы его только показываем. */
+/**
+ * Мастер правит свой профиль: что он даёт гостю за отзыв (обещание исполняет он сам — мы его только показываем) и стиль
+ * страницы — акцентный цвет и логотип. Не переданное не меняется.
+ */
 export async function updateHostSelf(db: Db, actor: User, input: HostSelfUpdateInput): Promise<HostSelf> {
   const host = await ownHost(db, actor);
-  const [saved] = await db.update(hosts).set({ feedback_bonus: input.feedback_bonus }).where(eq(hosts.id, host.id)).returning();
+  assertAvatarUrl(input.avatar_url);
+  if (!Object.values(input).some((v) => v !== undefined)) return toHostSelf(host);
+  const [saved] = await db.update(hosts).set(input).where(eq(hosts.id, host.id)).returning();
   return toHostSelf(saved!);
 }
 
@@ -316,3 +324,10 @@ export function startPracticeFeedbackLoop(db: Db, everyMs = 5 * 60_000): void {
   setInterval(tick, everyMs);
   void tick();
 }
+
+/** Подобрать стиль своей страницы по своему Telegram-каналу (host-style.ts): ничего не сохраняет. */
+export const suggestOwnHostStyle = async (db: Db, actor: User): Promise<HostStyleSuggestion> => suggestHostStyle(db, (await ownHost(db, actor)).id);
+
+/** Загрузить картинку для логотипа своей страницы: адрес потом передают в hosts_update_self (`avatar_url`). */
+export const uploadOwnHostMedia = async (db: Db, actor: User, input: MediaUploadInput, data: Buffer, mime: string): Promise<OutgoingMedia> =>
+  uploadHostMedia((await ownHost(db, actor)).id, input, data, mime);

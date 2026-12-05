@@ -1,5 +1,5 @@
 // Клиент API. Формы запросов и ответов — из @yaswami/core, те же, что проверяет бэк.
-import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostItem, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchRunInput, HostSearchMatchList, HostSearchUpdateInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
+import type { AppConfig, City, CollectedEventItem, Contact, EventCreateInput, HostSelf, HostSelfUpdateInput, HostStyleSuggestion, HostItem, OutgoingMedia, HostListItem, HostSearch, HostSearchCreateInput, HostSearchList, HostSearchRunInput, HostSearchMatchList, HostSearchUpdateInput, EventListItem, EventUpdateInput, EventView, Me, MyCollectedItem, PracticeSignup, ProductItem, ProductList, ProductListInput, RsvpInput, SearchResult, Showcase, SourceAddInput, SourceSubmission, TopicItem, UserSelfUpdateInput, VisitInput, Wire } from '@yaswami/core';
 import { track } from './analytics.ts';
 import { inTelegram, siteArrival, tg } from './tg.ts';
 
@@ -39,6 +39,10 @@ const MESSAGES: Record<string, string> = {
   not_a_channel: 'Это группа или чат, а мы читаем только каналы',
   channel_not_found: 'Такого публичного канала в Telegram нет. Проверьте username',
   city_not_found: 'Такого города у нас нет',
+  no_channel: 'У профиля нет канала в Telegram — подобрать стиль не по чему',
+  channel_unavailable: 'Не получилось открыть канал. Он публичный?',
+  bad_media_type: 'Нужна картинка: JPEG или PNG',
+  too_large: 'Файл слишком большой',
 };
 
 export class ApiError extends Error {
@@ -52,10 +56,12 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
   try {
+    // Файл (логотип) уходит телом как есть, с его типом; остальное — JSON.
+    const file = body instanceof Blob;
     res = await fetch(BASE + path, {
       method,
-      headers: { ...(authorization ? { authorization } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(authorization ? { authorization } : {}), ...(body === undefined ? {} : { 'content-type': file ? body.type : 'application/json' }) },
+      body: body === undefined ? undefined : file ? body : JSON.stringify(body),
       keepalive, // запрос переживёт уход со страницы
     });
   } catch {
@@ -87,6 +93,8 @@ export const api = {
     request<Wire<ProductItem>>('GET', `/products/${encodeURIComponent(id)}`).catch((e: ApiError) => { throw e.code === 'not_found' ? new ApiError('product_not_found') : e; }),
   getHostSelf: () => request<HostSelf>('GET', '/me/host'),
   updateHostSelf: (input: HostSelfUpdateInput) => request<HostSelf>('PATCH', '/me/host', input),
+  suggestHostStyle: () => request<HostStyleSuggestion>('GET', '/me/host/style-suggestion'),
+  uploadHostLogo: (file: File) => request<OutgoingMedia>('POST', '/me/host/media?type=photo', file),
   signUpForPractice: (id: string, practice_id: string) => request<PracticeSignup>('POST', `/hosts/${encodeURIComponent(id)}/practices/signup`, { practice_id }, true),
   claim: (id: string) => request<EventData>('POST', `/collected-events/${encodeURIComponent(id)}/claim`),
   signUp: (id: string) => request<CollectedEventItem>('POST', `/collected-events/${encodeURIComponent(id)}/signup`, undefined, true),

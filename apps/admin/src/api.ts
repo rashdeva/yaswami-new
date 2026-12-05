@@ -1,5 +1,5 @@
 // Клиент API админки: единственное место, где есть fetch. Формы запросов и ответов — из @yaswami/core.
-import type {
+import type { HostStyleSuggestion,
   AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
   AdminEventCreateInput, AppConfig, AdminEventItem, AdminEventListInput, AdminEventUpdateInput, AdminEventView, City, CityCreateInput, CityUpdateInput, HostCreateInput, SourceCreateInput, AdminFeedback, AdminGuest, AdminGuestUpdateInput, AdminHostView, AdminOverview, AdminShelf, AdminSource, AdminTopic, CollectedEventItem, ShelfCreateInput, ShelfUpdateInput, TopicCandidate, TopicCreateInput, TopicUpdateInput,
   AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
@@ -217,6 +217,7 @@ export const api = {
   host: (host: string) => request<Wire<AdminHostView>>('GET', `/admin/hosts/${id(host)}`),
   hostCreate: (input: HostCreateInput) => request<Wire<AdminHost>>('POST', '/admin/hosts', input),
   hostUpdate: (host: string, input: HostUpdateInput) => request<Wire<AdminHost>>('PATCH', `/admin/hosts/${id(host)}`, input),
+  hostStyleSuggestion: (host: string) => request<HostStyleSuggestion>('GET', `/admin/hosts/${id(host)}/style-suggestion`),
   practiceUpdate: (practice: string, input: PracticeUpdateInput) => request<Practice>('PATCH', `/admin/practices/${id(practice)}`, input),
   hostDelete: (host: string) => request<void>('DELETE', `/admin/hosts/${id(host)}`),
 

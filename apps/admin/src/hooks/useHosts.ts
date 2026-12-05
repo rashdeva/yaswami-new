@@ -1,5 +1,5 @@
 // Организаторы собранных событий: список, профиль и правки команды.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminHostView, HostStatus, HostUpdateInput, PracticeStatus, Wire } from '@yaswami/core';
 import { api } from '../api.ts';
 import { keys } from './keys.ts';
@@ -33,3 +33,6 @@ export function useHostActions(id: string) {
     remove: useAct(() => api.hostDelete(id), { undo }),
   };
 }
+
+/** Подбор стиля страницы по Telegram-каналу организатора: варианты цвета и логотип канала; ставит их команда через update. */
+export const useHostStyleSuggestion = (id: string) => useMutation({ mutationFn: () => api.hostStyleSuggestion(id) });

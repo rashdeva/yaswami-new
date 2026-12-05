@@ -269,6 +269,10 @@ export const hosts = pgTable(
     status: text().$type<HostStatus>().notNull().default('pending'),
     feedback_bonus: text(), // что мастер обещает гостю за отзыв, его словами (hosts_update_self)
     offer_url: text(), // сообщение, из которого сборщик взял мастера
+    // Стиль страницы (CONTEXT.md): акцентный цвет #rrggbb и логотип в нашем бакете — как tint_color и avatar_url календаря в Luma.
+    // null — цвет темы и аватарка из Telegram. Ставит сам организатор (hosts_update_self) или команда.
+    tint_color: text(),
+    avatar_url: text(),
     // Фото сообщества, новые сверху: последние картинки канала. Файлы — в бакете R2, здесь только адреса (ADR-0006).
     photos: jsonb().$type<{ source: string; url: string }[]>().notNull().default([]),
     // Когда сборщик последний раз смотрел фото в канале; null — ещё не смотрел. Фото может и не оказаться.

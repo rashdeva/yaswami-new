@@ -19,6 +19,7 @@ import {
 import { createPractice, createProduct } from './maker.ts';
 import { collectedUrl, eventUrl } from './notifications.ts';
 import * as hs from './host-searches.ts';
+import { suggestHostStyle } from './host-style.ts';
 import * as pf from './practice-feedback.ts';
 import * as s from './services.ts';
 import { addSource } from './sources.ts';
@@ -243,8 +244,13 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
 
   tool('hosts_update_self', {
     title: 'Edit my organizer profile', asUser: true, shape: HostSelfUpdateInput.shape,
-    description: `Set what the organizer gives a guest for leaving feedback (\`feedback_bonus\`, e.g. a discount on the next visit), in their own words; null removes it. It is shown on their page and to the guest after feedback; the organizer honours it themselves — the service does not check or pay it. The bonus is for any feedback, not for a good one. Call only when the organizer asked for it. ${NOT_HOST}`,
+    description: `Set what the organizer gives a guest for leaving feedback (\`feedback_bonus\`, e.g. a discount on the next visit), in their own words; null removes it. It is shown on their page and to the guest after feedback; the organizer honours it themselves — the service does not check or pay it. The bonus is for any feedback, not for a good one. Also sets the page style: \`tint_color\` (accent color of buttons and the header) and \`avatar_url\` (logo; only a URL from hosts_get_style_suggestion or an upload). Only passed fields change. Call only when the organizer asked for it. ${NOT_HOST}`,
   }, (a, me, db) => pf.updateHostSelf(db, me, a));
+
+  tool('hosts_get_style_suggestion', {
+    title: 'Suggest a style for my organizer page', readOnly: true, asUser: true, shape: {},
+    description: `Look at the organizer's own Telegram channel (logo, description, recent posts) and suggest a style for their page: \`tint_colors\` — accent colors, best first, and \`avatar_url\` — the channel's logo already copied to our storage. Nothing is saved: show the options and, once the organizer picks, save them with hosts_update_self (\`tint_color\`, \`avatar_url\`). ${NOT_HOST} Also: no_channel — the profile has no channel; channel_unavailable — the channel page could not be read.`,
+  }, (_a, me, db) => pf.suggestOwnHostStyle(db, me));
 
   tool('collected_events_signup', {
     title: 'Sign up for a catalogue event', asUser: true, shape: { collected_event_id },
@@ -537,8 +543,13 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
 
     tool('admin_hosts_update', {
       title: 'Edit organizer profile', shape: { host_id, ...HostUpdateInput.shape },
-      description: `Change an organizer profile: name, username, channel, Instagram handle, summary, bio, city, and feedback_bonus (what they promise a guest for feedback; null removes it), and practices — the whole list of services they run (remove or add one, reorder; send every practice you keep with its \`id\`). To approve, reject or fix one practice use admin_practices_update. Only passed fields change. ${ONLY_TEAM} Errors: city_not_found, practice_not_found (an \`id\` in the list is not a practice of this organizer).`,
+      description: `Change an organizer profile: name, username, channel, Instagram handle, summary, bio, city, page style (tint_color — accent color, avatar_url — logo from admin_hosts_get_style_suggestion), and feedback_bonus (what they promise a guest for feedback; null removes it), and practices — the whole list of services they run (remove or add one, reorder; send every practice you keep with its \`id\`). To approve, reject or fix one practice use admin_practices_update. Only passed fields change. ${ONLY_TEAM} Errors: city_not_found, practice_not_found (an \`id\` in the list is not a practice of this organizer).`,
     }, ({ host_id: id, ...input }) => admin.updateHost(db, ctx, id, input));
+
+    tool('admin_hosts_get_style_suggestion', {
+      title: 'Suggest a style for an organizer page', readOnly: true, shape: { host_id },
+      description: `Look at the organizer's Telegram channel (logo, description, recent posts) and suggest a style for their page: \`tint_colors\` — accent colors, best first, and \`avatar_url\` — the channel's logo already copied to our storage. Nothing is saved: set the chosen ones with admin_hosts_update (\`tint_color\`, \`avatar_url\`). ${ONLY_TEAM} Errors: not_found, no_channel, channel_unavailable.`,
+    }, (a) => suggestHostStyle(db, a.host_id));
 
     tool('admin_practices_update', {
       title: 'Edit or moderate one practice', shape: { practice_id: z.uuid().describe('Practice id from `practices` in admin_hosts_list'), ...PracticeUpdateInput.shape },
