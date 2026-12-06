@@ -7,7 +7,9 @@ import { ADD_KINDS } from '@yaswami/core';
 // Что можно добавить через бота — список в core: он же намерение в ссылке на бота (BotIntent).
 export { ADD_KINDS };
 export type { AddKind };
-export const isAddKind = (v: unknown): v is AddKind => ADD_KINDS.includes(v as AddKind);
+/** Что предлагаем добавить в интерфейсе. Товары — пока скрытая возможность: бот их принимает, но кнопок на них нет. */
+export const SHOWN_ADD_KINDS: readonly AddKind[] = ADD_KINDS.filter((k) => k !== 'product');
+export const isAddKind = (v: unknown): v is AddKind => SHOWN_ADD_KINDS.includes(v as AddKind);
 
 export interface DemoField {
   label: string;
@@ -70,7 +72,7 @@ export const ADD_EXAMPLES: Record<AddKind, AddExample> = {
 };
 
 /** Примеры экрана «Добавить» в порядке плашек — список для `useParseDemo`. */
-export const ADD_EXAMPLE_LIST: readonly AddExample[] = ADD_KINDS.map((k) => ADD_EXAMPLES[k]);
+export const ADD_EXAMPLE_LIST: readonly AddExample[] = SHOWN_ADD_KINDS.map((k) => ADD_EXAMPLES[k]);
 
 /**
  * Показ отзыва о мастере: оценку человек ставит кнопкой, мастера и услугу бот знает по ссылке — из сообщения берётся

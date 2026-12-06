@@ -219,15 +219,22 @@ export async function takePracticeFeedbackText(db: Db, actor: User, { text, repl
   return 'link';
 }
 
-const toHostSelf = (h: { id: string; feedback_bonus: string | null }): HostSelf => ({ host_id: h.id, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
+const toHostSelf = (h: { id: string; name: string; summary: string | null; feedback_bonus: string | null }): HostSelf =>
+  ({ host_id: h.id, name: h.name, summary: h.summary, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id) });
 
 /** Своя страница: id, что обещано за отзыв и ссылка для отзыва в боте. Страницы ещё нет — заводится (ADR-0016). */
 export const getHostSelf = async (db: Db, actor: User): Promise<HostSelf> => toHostSelf(await ownHost(db, actor));
 
-/** Мастер правит свой профиль: что он даёт гостю за отзыв. Обещание исполняет он сам — мы его только показываем. */
+/**
+ * Человек правит свою страницу: имя, «о себе», что он даёт гостю за отзыв (обещание исполняет он сам — мы его только
+ * показываем). Пустое «о себе» убирает его; сборщик написанное человеком не перезаписывает (store.mjs: coalesce).
+ */
 export async function updateHostSelf(db: Db, actor: User, input: HostSelfUpdateInput): Promise<HostSelf> {
   const host = await ownHost(db, actor);
-  const [saved] = await db.update(hosts).set({ feedback_bonus: input.feedback_bonus }).where(eq(hosts.id, host.id)).returning();
+  const { name, summary, feedback_bonus } = input;
+  const set = { name, feedback_bonus, ...(summary !== undefined && { summary: summary || null }) };
+  if (Object.values(set).every((v) => v === undefined)) return toHostSelf(host);
+  const [saved] = await db.update(hosts).set(set).where(eq(hosts.id, host.id)).returning();
   return toHostSelf(saved!);
 }
 

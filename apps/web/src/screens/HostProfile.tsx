@@ -30,7 +30,7 @@ interface Props {
   acts?: ReactNode;
   /** Под «о себе»: у моего профиля — «Поделиться профилем». */
   lead?: ReactNode;
-  /** Показывать «Ближайшие события». В моём профиле их заменяют «Мои события». */
+  /** Показывать «Ближайшие события». */
   events: boolean;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
@@ -41,14 +41,18 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
   const sheet = usePracticeSheet();
   const [viewing, setViewing] = useState<number | null>(null);
   const topic = host.topics[0];
+  const [broken, setBroken] = useState(false);
+  const photo = broken ? null : host.photo_url;
   return (
     <>
       <div className={`hero${back ? '' : ' nb'}`} data-topic={topicSlug(topic)}>
         {back}
         {tools && <div className="tools">{tools}</div>}
-        {/* фото нет или скрыто — Telegram отвечает 404, тогда иконка темы */}
-        <img className="emo face" src={host.photo_url ?? topicIcon(topic)} alt="" referrerPolicy="no-referrer" style={{ borderRadius: '50%', objectFit: 'cover' }}
-          onError={(e) => { e.currentTarget.src = topicIcon(topic); e.currentTarget.style.borderRadius = '0'; }} />
+        {/* фото нет или скрыто — t.me отвечает 404 или пустой картинкой 1×1, тогда иконка темы, а без темы — буква имени */}
+        {photo ? <img className="emo face" src={photo} alt="" referrerPolicy="no-referrer" style={{ borderRadius: '50%', objectFit: 'cover' }} onError={() => setBroken(true)}
+          onLoad={(e) => { if (e.currentTarget.naturalWidth <= 1) setBroken(true); }} />
+          : topic ? <img className="emo face" src={topicIcon(topic)} alt="" />
+          : <span className="avatar big" aria-hidden="true">{[...host.name.trim()][0]?.toUpperCase()}</span>}
         <small>{[city, ...host.topics].join(' · ')}</small>
         <h1>{host.name}</h1>
         {reputation(host.feedback) && <small className="rating">{reputation(host.feedback)}</small>}
@@ -88,9 +92,10 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
           </div>
         </>
       )}
-      {events && loaded && !host.events.length && !host.products.length && host.upcoming_count === 0 && <p className="note">Ближайших событий нет — напишите, чтобы узнать расписание.</p>}
+      {events && !own && loaded && !host.events.length && !host.products.length && host.upcoming_count === 0 && <p className="note">Ближайших событий нет — напишите, чтобы узнать расписание.</p>}
 
-      {loaded && <HostFeedback host={host} own={own} />}
+      {/* Своим отзывам — отдельный экран (строка «Отзывы» в профиле). */}
+      {loaded && !own && <HostFeedback host={host} own={false} />}
 
       {host.photos.length > 0 && (
         <div className="shots" style={{ margin: '16px 16px 0' }}>
@@ -102,7 +107,7 @@ export function HostProfile({ host, loaded, city, own, back, tools, acts, lead, 
         </div>
       )}
       {viewing !== null && <MediaViewer items={host.photos.map((p) => ({ type: 'photo', url: p.url }))} start={viewing} onClose={() => setViewing(null)} />}
-      <p className="note">Профиль собран из открытых каналов и чатов{host.instagram_handle ? ' и Instagram' : ''}{host.confirmed ? ' и подтверждён организатором' : ''}.</p>
+      {!own && <p className="note">Профиль собран из открытых каналов и чатов{host.instagram_handle ? ' и Instagram' : ''}{host.confirmed ? ' и подтверждён организатором' : ''}.</p>}
 
       {/* Мастер в шторке — этот же: нажатие на него просто закрывает шторку. */}
       <PracticeSheet open={sheet.open} onClose={sheet.close} onPick={sheet.pick} onSignUp={own ? null : sheet.signUp} onOpenHost={sheet.close} />

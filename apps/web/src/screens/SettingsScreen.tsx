@@ -1,7 +1,8 @@
-// Настройки профиля: город, мои темы, уведомления бота и выход. Гостю без входа — город и приглашение войти.
-import { useEffect } from 'react';
-import type { Notification } from '@yaswami/core';
-import { topicIcon } from '@yaswami/core';
+// Настройки профиля: о себе, город, мои темы, уведомления бота и выход. Гостю без входа — город и приглашение войти.
+import { useEffect, useState } from 'react';
+import type { HostSelf, Notification } from '@yaswami/core';
+import { HOST_NAME_MAX, HOST_SUMMARY_MAX, topicIcon } from '@yaswami/core';
+import { useHostSelf } from '../hooks/useHostFeedback.ts';
 import { useNotifications } from '../hooks/useNotifications.ts';
 import { useCity } from '../hooks/useSession.ts';
 import { useTopicSubscription } from '../hooks/useTopicSubscription.ts';
@@ -42,6 +43,8 @@ export function SettingsScreen({ authed, host, onLogin, onLogout, onBack }: Prop
         <h1>Настройки</h1>
       </div>
 
+      {authed && <AboutMe />}
+
       <h2>Город</h2>
       <div className="group">
         <label className="row">
@@ -60,6 +63,33 @@ export function SettingsScreen({ authed, host, onLogin, onLogout, onBack }: Prop
       )}
       {authed && onLogout && <div className="group logout"><button className="row del" onClick={onLogout}>Выйти</button></div>}
     </>
+  );
+}
+
+/** Имя и «о себе» на своей странице: их видят другие. Сохраняется кнопкой. */
+function AboutMe() {
+  const { self, save, saving, saved, failed } = useHostSelf(true);
+  if (!self) return null;
+  return <AboutForm key={self.host_id} self={self} saving={saving} saved={saved} failed={failed?.message} onSave={save} />;
+}
+
+function AboutForm({ self, saving, saved, failed, onSave }: { self: HostSelf; saving: boolean; saved: boolean; failed?: string; onSave: (input: { name: string; summary: string | null }) => void }) {
+  const [name, setName] = useState(self.name);
+  const [summary, setSummary] = useState(self.summary ?? '');
+  const changed = name.trim() !== self.name || summary.trim() !== (self.summary ?? '');
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ name: name.trim(), summary: summary.trim() || null }); }}>
+      <h2>О себе</h2>
+      <div className="group">
+        <label className="row"><span>Имя</span><input value={name} onChange={(e) => setName(e.target.value)} maxLength={HOST_NAME_MAX} required /></label>
+        <div className="row tall">
+          <textarea aria-label="О себе" placeholder="Чем занимаетесь, что ведёте — это увидят на вашей странице" value={summary} onChange={(e) => setSummary(e.target.value)} rows={3} maxLength={HOST_SUMMARY_MAX} />
+        </div>
+      </div>
+      {failed && <p className="note" role="alert">{failed}</p>}
+      {(changed || saving) && <div className="pad"><button className="cta" type="submit" disabled={saving || !name.trim()}>{saving ? 'Сохраняем…' : 'Сохранить'}</button></div>}
+      {saved && !changed && <p className="note">Сохранено.</p>}
+    </form>
   );
 }
 

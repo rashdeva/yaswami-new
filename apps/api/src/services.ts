@@ -1083,7 +1083,12 @@ export async function ownHost(db: Db | Tx, actor: User, city_id?: string): Promi
     await assertCity(db, city);
     return (await db.insert(hosts).values({ user_id: actor.id, telegram_id, username, name: actor.first_name, city_id: city }).returning())[0];
   };
-  const host = (await find())!;
+  let host = (await find())!;
+  // Своё фото страницы — аватар из Telegram, который у нас уже лежит (photos.user_id); t.me по нику часто отвечает пустым.
+  if (!host.photo_url) {
+    const [photo] = await db.select({ id: photos.id }).from(photos).where(eq(photos.user_id, actor.id));
+    if (photo) host = (await db.update(hosts).set({ photo_url: photoUrl(photo.id) }).where(eq(hosts.id, host.id)).returning())[0]!;
+  }
   await db.update(events).set({ host_id: host.id }).where(and(eq(events.user_id, actor.id), isNull(events.host_id)));
   return host;
 }

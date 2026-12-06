@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { useTopics } from '../hooks/useTopics.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { useEffect } from 'react';
@@ -22,20 +21,18 @@ interface Props {
   events: EventListData[];
   /** Собранные события, куда человек заходил или нажимал «Записаться». */
   collected: MyCollectedItem[];
-  lead?: ReactNode;
-  /** Под событиями: аудитория организатора. */
-  tail?: ReactNode;
   onOpen: (id: string) => void;
   onOpenCollected: (event: CollectedEventItem) => void;
-  /** Создать событие; null — человеку создание не открыто, кнопки нет. */
-  onNew: (() => void) | null;
+  /** Пусто — куда идти за записями: витрина событий и «Услуги». */
+  onFeed: () => void;
+  onServices: () => void;
   onKind: (kind: Event['kind']) => void;
 }
 
 /** Строка списка: свои события и собранные выглядят одинаково. */
 interface Row { key: string; kind: Event['kind']; icon: string; topic?: string; cover?: string | null; title: string; note: string; start: string; /** Дата и время «на стене» в поясе события: по ним день и время в списке. */ wall: string; past: boolean; open: () => void }
 
-export function ListScreen({ events, collected, lead, tail, onOpen, onOpenCollected, onNew, onKind }: Props) {
+export function ListScreen({ events, collected, onOpen, onOpenCollected, onFeed, onServices, onKind }: Props) {
   useTopics(); // иконки и цвета тем — из базы: перерисоваться, когда пришли
   // Событие считается прошедшим через три часа после начала (или после конца, если он задан).
   const now = Date.now();
@@ -77,16 +74,21 @@ export function ListScreen({ events, collected, lead, tail, onOpen, onOpenCollec
 
   return (
     <>
-      <h2>Мои события</h2>
-      {lead}
+      <div className="top"><h1>Мои записи</h1></div>
       {days.map((list) => {
         const label = dayLabel(list[0]!.wall);
         return <section key={collectedDayKey(list[0]!.wall)}><h2 className={label === 'Сегодня' ? 'cap today' : 'cap'}>{label}</h2>{grid(list)}</section>;
       })}
       {past.length > 0 && <section><h2>Прошедшие</h2>{grid(past)}</section>}
-      {rows.length === 0 && <div className="state"><b>🗓</b><p>Здесь появятся события, на которые вы записались.</p></div>}
-      {tail}
-      {onNew && <div className="main"><div><button className="cta" onClick={onNew}>Добавить событие, товар или услугу</button></div></div>}
+      {rows.length === 0 && (
+        <div className="state tickets-empty">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5V6.5a1.5 1.5 0 0 1 1.5-1.5h14a1.5 1.5 0 0 1 1.5 1.5v2a3.5 3.5 0 0 0 0 7v2a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-2a3.5 3.5 0 0 0 0-7z" /><path d="M14.5 5.5v13" strokeDasharray="1.6 2" /></svg>
+          <h2>Записей пока нет</h2>
+          <p>Запишитесь на событие или услугу — они появятся здесь.</p>
+          <button className="chip" onClick={onFeed}>Смотреть события</button>
+          <button className="quiet" onClick={onServices}>Найти услугу</button>
+        </div>
+      )}
     </>
   );
 }

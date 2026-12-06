@@ -70,7 +70,7 @@ export function useSession() {
         void client.invalidateQueries({ queryKey: keys.contacts });
         for (const id of done) { track('event_claimed', { collected_event_id: id }); void client.invalidateQueries({ queryKey: keys.collectedEvent(id) }); }
       }
-      if (done.length) await navigate({ to: '/my' });
+      if (done.length) await navigate({ to: '/my/events' });
     },
   });
   const logout = useMutation({

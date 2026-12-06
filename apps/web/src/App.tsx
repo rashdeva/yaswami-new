@@ -55,14 +55,17 @@ export function App() {
       ? () => navigate({ to: '/events/$id/edit', params: { id: section.id } })
     : edit
       ? () => navigate({ to: '/events/$id', params: { id: edit.id } })
-    : matchRoute({ to: '/events/$id', ...here }) || matchRoute({ to: '/people', ...here }) || matchRoute({ to: '/my/settings', ...here })
+    : matchRoute({ to: '/events/$id', ...here })
+      ? () => navigate({ to: '/my/events' })
+    : matchRoute({ to: '/people', ...here }) || matchRoute({ to: '/reviews', ...here }) || matchRoute({ to: '/my/settings', ...here })
       ? () => navigate({ to: '/my' })
     : matchRoute({ to: '/add', ...here })
-      ? () => navigate({ to: addKind === 'product' ? '/products' : addKind === 'service' ? '/services' : hasEvents ? '/my' : '/' })
+      ? () => navigate({ to: addKind === 'product' ? '/products' : addKind === 'service' ? '/services' : hasEvents ? '/my/events' : '/' })
       : null;
   const back = home && (canGoBack ? () => router.history.back() : () => void home());
   useTelegramBack(back);
-  const withTabBar = pathname === '/' || pathname === '/services' || pathname === '/products';
+  const tab: Tab | null = pathname === '/' ? 'feed' : pathname === '/services' ? 'hosts' : pathname === '/products' ? 'products' : pathname === '/my/events' ? 'tickets' : null;
+  const withTabBar = tab !== null;
 
   return (
     <ShellContext value={{ toast: showToast, onKind: setKind, onBack: nativeBack ? null : back }}>
@@ -70,7 +73,7 @@ export function App() {
         <div className="air" />
         <Outlet />
         {/* Таббар — на корневых разделах; у страниц события и организатора внизу своя кнопка действия и «назад». */}
-        {withTabBar && <AppTabBar current={pathname === '/' ? 'feed' : pathname === '/services' ? 'hosts' : pathname === '/products' ? 'products' : null} />}
+        {withTabBar && <AppTabBar current={tab} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     </ShellContext>
@@ -78,7 +81,7 @@ export function App() {
 }
 
 /**
- * Нижний таббар разделов: события, услуги и товары. Мои события — в профиле, за аватаркой в шапке.
+ * Нижний таббар разделов: события, услуги, товары и мои записи. За аватаркой в шапке — профиль: своя страница и её управление.
  * «Товары» — когда в городе набралось мастеров с товарами (useProductsTab); открытый по прямой ссылке раздел вкладку показывает всегда.
  */
 function AppTabBar({ current }: { current: Tab | null }) {
@@ -88,6 +91,7 @@ function AppTabBar({ current }: { current: Tab | null }) {
     ['feed', () => void navigate({ to: '/' })],
     ['hosts', () => void navigate({ to: '/services' })],
     ...(products ? [['products', () => void navigate({ to: '/products' })] satisfies [Tab, () => void]] : []),
+    ['tickets', () => void navigate({ to: '/my/events' })],
   ];
   return <TabBar current={current} tabs={tabs} />;
 }
