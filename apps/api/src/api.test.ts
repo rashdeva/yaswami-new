@@ -2427,9 +2427,13 @@ test('отзывы на услуги: вопрос через сутки пос�
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   // Своя страница есть у каждого (ADR-0016): у гостя её ещё нет — заводится один раз, и это не страница мастера.
   const own = async () => ((await (await call(tma(G1, `P${G1}`), 'GET', '/me/host')).json()) as { host_id: string }).host_id;
+  const [avatar] = await db.insert(photos).values({ user_id: await uid(G1), source: 'avatar', data: Buffer.from([0xff, 0xd8]) }).onConflictDoNothing().returning();
   const guestPage = await own();
   assert.ok(guestPage !== host!.id && guestPage === await own());
+  // Фото страницы — его аватар из Telegram, который уже лежит у нас.
+  if (avatar) assert.ok((await db.select().from(hosts).where(eq(hosts.id, guestPage)))[0]!.photo_url?.endsWith(`/photos/${avatar.id}`));
   await db.delete(hosts).where(eq(hosts.id, guestPage));
+  if (avatar) await db.delete(photos).where(eq(photos.id, avatar.id));
   assert.equal((await page()).feedback_bonus, '−10% на следующий визит');
 
   // Записался только что — не спрашиваем; через сутки — один раз.

@@ -60,7 +60,7 @@ export function HostFeedback({ host, own }: Props) {
         </div>
       )}
       {own && <OwnFeedback onShow={show} />}
-      <Drawer.Root open={how} onOpenChange={setHow}>
+      <Drawer.Root repositionInputs={false} open={how} onOpenChange={setHow}>
         <Drawer.Portal>
           <Drawer.Overlay className="drawer-overlay" />
           <Drawer.Content className="drawer" aria-describedby={undefined}>

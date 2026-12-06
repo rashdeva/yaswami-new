@@ -43,7 +43,7 @@ export function SourceSuggest({ city_id, authed, onLogin }: Props) {
       <b>Не нашли своё событие?</b>
       <p>Предложите Telegram-канал или Instagram, где о нём пишут. Проверим и начнём собирать события оттуда.</p>
       <button className="cta alt" onClick={start}>Предложить канал</button>
-      <Drawer.Root open={open} onOpenChange={close}>
+      <Drawer.Root repositionInputs={false} open={open} onOpenChange={close}>
         <Drawer.Portal>
           <Drawer.Overlay className="drawer-overlay" />
           <Drawer.Content className="drawer" aria-describedby={undefined}>

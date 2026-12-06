@@ -23,7 +23,7 @@ export function ChannelPostSheet({ open, name, onClose, onPublish }: Props) {
   const [button, setButton] = useState(BUTTONS[0]!);
   const ready = text.trim() && button.trim();
   return (
-    <Drawer.Root open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Drawer.Root repositionInputs={false} open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <Drawer.Portal>
         <Drawer.Overlay className="drawer-overlay" />
         <Drawer.Content className="drawer" aria-describedby={undefined}>

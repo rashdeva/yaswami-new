@@ -19,7 +19,7 @@ interface Props {
 export function PracticeSheet({ open, onClose, onPick, onSignUp, onOpenHost }: Props) {
   const others = open?.host.practices.filter((p) => p.id !== open.practice.id) ?? [];
   return (
-    <Drawer.Root open={!!open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Drawer.Root repositionInputs={false} open={!!open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <Drawer.Portal>
         <Drawer.Overlay className="drawer-overlay" />
         <Drawer.Content className="drawer practice-sheet" aria-describedby={undefined}>
