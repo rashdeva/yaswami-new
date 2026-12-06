@@ -499,7 +499,7 @@ export function createStore(url) {
      */
     returnToDraft: (id, reason) => sql.begin((tx) => [
       tx`update messages set status = 'draft', meta = coalesce(meta, '{}'::jsonb) || ${sql.json({ reason })} where id = ${id}`,
-      tx`update conversations set attention = ${reason} where id = (select conversation_id from messages where id = ${id})`,
+      tx`update conversations set attention = ${reason}, hidden_at = null where id = (select conversation_id from messages where id = ${id})`,
     ]),
     /** Включённые Запросы организаторов: что ищут, ключевые слова (null — ещё не выведены) и кто организатор в Telegram. */
     activeSearches: () => sql`
