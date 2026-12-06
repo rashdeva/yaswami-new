@@ -2422,7 +2422,7 @@ test('отзывы на услуги: вопрос через сутки пос�
 
   // Бонус за отзыв назначает сам мастер; у него же ссылка для клиентов. Не мастеру — отказ.
   const self = await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' });
-  assert.deepEqual(await self.json(), { host_id: host!.id, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
+  assert.deepEqual(await self.json(), { host_id: host!.id, name: host!.name, summary: host!.summary, feedback_bonus: '−10% на следующий визит', feedback_url: (await page()).feedback_url });
   assert.ok((await page()).feedback_url.endsWith(bot.username ? `?start=fb_${host!.id.replaceAll('-', '')}` : `/hosts/${host!.id}`));
   assert.deepEqual(await (await call(tma(M, `P${M}`), 'GET', '/me/host')).json(), await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', { feedback_bonus: '−10% на следующий визит' })).json());
   // Своя страница есть у каждого (ADR-0016): у гостя её ещё нет — заводится один раз, и это не страница мастера.
@@ -2434,6 +2434,15 @@ test('отзывы на услуги: вопрос через сутки пос�
   if (avatar) assert.ok((await db.select().from(hosts).where(eq(hosts.id, guestPage)))[0]!.photo_url?.endsWith(`/photos/${avatar.id}`));
   await db.delete(hosts).where(eq(hosts.id, guestPage));
   if (avatar) await db.delete(photos).where(eq(photos.id, avatar.id));
+  // Имя и «о себе» человек правит сам; бонус за отзыв при этом не трогается, пустое «о себе» убирает его.
+  const about = async (body: object) => (await (await call(tma(M, `P${M}`), 'PATCH', '/me/host', body)).json()) as { name: string; summary: string | null; feedback_bonus: string | null };
+  const before = await about({});
+  assert.deepEqual(await about({ name: 'Анна', summary: 'Веду массаж' }), { ...before, name: 'Анна', summary: 'Веду массаж' });
+  assert.equal(before.feedback_bonus, '−10% на следующий визит');
+  assert.equal((await page()).summary, 'Веду массаж');
+  assert.equal((await about({ summary: '' })).summary, null);
+  assert.equal((await call(tma(M, `P${M}`), 'PATCH', '/me/host', { name: '' })).status, 400);
+  await about({ name: before.name, summary: before.summary ?? '' });
   assert.equal((await page()).feedback_bonus, '−10% на следующий визит');
 
   // Записался только что — не спрашиваем; через сутки — один раз.

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { track } from '../analytics.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { useEffect, useState } from 'react';
+import { Drawer } from 'vaul';
 import type { CollectedEventItem, Direction, SearchEntry, TopicItem, Wire } from '@yaswami/core';
 import { collapseRepeats, collectedBadges, collectedDayKey, collectedPath, collectedTime, repeatOf, topicIcon, topicsByDirection, topicSlug } from '@yaswami/core';
 import { useCollectedFeed } from '../hooks/useCollectedFeed.ts';
@@ -129,8 +130,8 @@ export function FeedScreen({ lead, tail, onOpen, onOpenShelf, onOpenDirection, o
           <button className="chip" onClick={() => setTopic(null)}>✕ Все события</button>
         </div>
       )}
-      {/* Первый раз спрашиваем сами; дальше темы меняются в профиле. */}
-      {subscription.topics === null && (
+      {/* Первый раз спрашиваем сами, шторкой, один раз; дальше темы меняются в настройках. */}
+      {subscription.topics === null && topicItems.length > 0 && (
         <TopicPicker
           groups={topicsByDirection(topicItems.filter((t) => allTopics.includes(t.name)))}
           saving={subscription.saving}
@@ -193,16 +194,23 @@ interface PickerProps {
   onSave: (topics: string[]) => void;
 }
 
-/** «Что вам интересно?» — первый вопрос о подписке. Выбор — направления: подписка на все их темы; отдельные темы — в профиле. Отказ тоже ответ. */
+/**
+ * «Что вам интересно?» — первый вопрос о подписке, шторкой поверх витрины. Выбор — направления: подписка на все их темы;
+ * отдельные темы — в настройках. Отказ тоже ответ: «Не сейчас» и смахнутая шторка больше не спросят.
+ */
 function TopicPicker({ groups, saving, error, onSave }: PickerProps) {
   const [picked, setPicked] = useState<string[]>([]);
   const key = (g: PickerProps['groups'][number]) => g.direction?.slug ?? g.topics[0]!.name;
   const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const topics = groups.filter((g) => picked.includes(key(g))).flatMap((g) => g.topics.map((t) => t.name));
   return (
-    <section className="topics-ask">
-      <h2>Что вам интересно?</h2>
-      <p className="note lead">Отметьте направления — бот напишет в Telegram, когда в них появятся новые события. Не чаще раза в день. Отдельные темы — в профиле.</p>
+    <Drawer.Root repositionInputs={false} open onOpenChange={(o) => { if (!o && !saving) onSave([]); }}>
+      <Drawer.Portal>
+        <Drawer.Overlay className="drawer-overlay" />
+        <Drawer.Content className="drawer topics-ask" aria-describedby={undefined}>
+          <Drawer.Handle className="drawer-handle" />
+          <Drawer.Title asChild><h2>Что вам интересно?</h2></Drawer.Title>
+      <p className="note lead">Отметьте направления — бот напишет в Telegram, когда в них появятся новые события. Не чаще раза в день. Отдельные темы — в настройках.</p>
       <div className="chips">
         {groups.map((g) => (
           <button key={key(g)} className="chip" aria-pressed={picked.includes(key(g))} onClick={() => toggle(key(g))}>
@@ -215,6 +223,8 @@ function TopicPicker({ groups, saving, error, onSave }: PickerProps) {
         <button className="cta" disabled={saving || !topics.length} onClick={() => onSave(topics)}>{saving ? 'Сохраняем…' : 'Сообщать о новом'}</button>
         <button className="cta alt" disabled={saving} onClick={() => onSave([])}>Не сейчас</button>
       </div>
-    </section>
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }

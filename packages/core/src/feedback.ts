@@ -58,9 +58,15 @@ export interface HostFeedbackEntry {
   updated_at: Date;
 }
 
-/** Правка своего профиля организатора самим мастером. Пока одно поле: что он даёт гостю за отзыв; null — убрать. */
+export const HOST_NAME_MAX = 80;
+export const HOST_SUMMARY_MAX = 600;
+
+/** Правка своей страницы самим человеком: имя, «о себе», что он даёт гостю за отзыв. Не переданное поле не меняется. */
 export const HostSelfUpdateInput = z.object({
-  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable()
+  name: z.string().trim().min(1).max(HOST_NAME_MAX).optional().describe('Name shown on the page'),
+  summary: z.string().trim().max(HOST_SUMMARY_MAX).nullable().optional()
+    .describe('"About me" text on the page, in the person\'s own words; null or empty string removes it'),
+  feedback_bonus: z.string().trim().min(1).max(FEEDBACK_BONUS_MAX).nullable().optional()
     .describe('What the organizer gives a guest for leaving feedback, in their own words ("−10% на следующий визит"); null removes it. The organizer honours it themselves: the service does not check or pay it'),
 });
 export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
@@ -68,6 +74,8 @@ export type HostSelfUpdateInput = z.infer<typeof HostSelfUpdateInput>;
 /** Свой профиль организатора. `feedback_url` — ссылка «оставьте отзыв обо мне» для клиентов мастера: открывает бота. */
 export interface HostSelf {
   host_id: string;
+  name: string;
+  summary: string | null;
   feedback_bonus: string | null;
   feedback_url: string;
 }

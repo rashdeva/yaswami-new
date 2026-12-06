@@ -1,6 +1,6 @@
 import { haptic } from '../tg.ts';
 
-export type Tab = 'feed' | 'hosts' | 'products';
+export type Tab = 'feed' | 'hosts' | 'products' | 'tickets';
 
 const ICONS: Record<Tab, React.ReactNode> = {
   feed: (
@@ -24,8 +24,14 @@ const ICONS: Record<Tab, React.ReactNode> = {
       <path d="M9 11V7a3 3 0 0 1 6 0v4" />
     </>
   ),
+  tickets: (
+    <>
+      <path d="M3.5 8.5V6.5a1.5 1.5 0 0 1 1.5-1.5h14a1.5 1.5 0 0 1 1.5 1.5v2a3.5 3.5 0 0 0 0 7v2a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-2a3.5 3.5 0 0 0 0-7z" />
+      <path d="M14.5 5.5v13" strokeDasharray="1.6 2" />
+    </>
+  ),
 };
-const LABELS: Record<Tab, string> = { feed: 'События', hosts: 'Услуги', products: 'Товары' };
+const LABELS: Record<Tab, string> = { feed: 'События', hosts: 'Услуги', products: 'Товары', tickets: 'Мои записи' };
 
 /**
  * Нижний таббар, как в iOS. `tabs` — вкладка и куда она ведёт.

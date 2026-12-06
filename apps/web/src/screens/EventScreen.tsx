@@ -45,7 +45,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
       <div className="state">
         <b>🫥</b>
         <p>{failed.message}</p>
-        {onBack && <button className="chip" onClick={onBack}>← Мои события</button>}
+        {onBack && <button className="chip" onClick={onBack}>← Мои записи</button>}
       </div>
     ) : (
       <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>
@@ -128,7 +128,7 @@ export function EventScreen({ id, userId, onBack, onKind, toast, onEdit, onHost 
         {view.cover_url && <img className="bg" src={view.cover_url} alt="" />}
         {view.cover_pending && <span className="drawing-note">Рисуем обложку…</span>}
         {view.cover_url && <img className="mark" src="/mark.svg" alt="" />}
-        {onBack && <button className="back" onClick={onBack}>← Мои события</button>}
+        {onBack && <button className="back" onClick={onBack}>← Мои записи</button>}
         {!view.cover_url && <img className="emo" src={kindIcon(event.kind)} alt="" />}
         <div className="sum">
           {event.status !== 'published' && <small>{event.status === 'cancelled' ? 'Отменено' : 'Черновик'}</small>}

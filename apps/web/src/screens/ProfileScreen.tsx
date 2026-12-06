@@ -1,13 +1,14 @@
 // Мой профиль — один для всех вошедших (ADR-0016): сверху своя страница, какой её видят другие (HostProfile), у гостя — вход.
 // Справа сверху — «поделиться» и шестерёнка: город, темы, уведомления и выход — в настройках.
-// Ниже, `children`, — мои события у вошедшего.
+// Ниже, `children`, — управление: что подтвердить своим, аудитория, «Добавить». Мои записи — вкладка таббара.
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { CollectedEventItem, ProductItem } from '@yaswami/core';
 import { Avatar } from '../components/Avatar.tsx';
 import { ChannelPostSheet } from '../components/ChannelPostSheet.tsx';
 import { HeroButton } from '../components/HeroButton.tsx';
-import { hostLink } from '../format.ts';
+import type { AddKind } from '../add.ts';
+import { hostLink, reputation } from '../format.ts';
 import { emptyPage, useHost } from '../hooks/useHosts.ts';
 import { useViewed } from '../hooks/useViewed.ts';
 import { postToChannel, shareLink } from '../share.ts';
@@ -27,14 +28,18 @@ interface Props {
   onSettings: () => void;
   /** Разовый поиск людей: открыт возможностью people_search, страница организатора не нужна; null — карточки нет. */
   onPeople: (() => void) | null;
+  /** Отзывы о себе: ссылка для клиентов и бонус за отзыв — отдельным экраном. */
+  onReviews: () => void;
+  /** Добавить услугу или событие — экран «Добавить». */
+  onAdd: (kind: AddKind) => void;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
-  /** Мои события — у вошедшего. */
+  /** Управление страницей — у вошедшего. */
   children?: ReactNode;
 }
 
-export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onPeople, onOpenEvent, onOpenProduct, toast, children }: Props) {
+export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings, onPeople, onReviews, onAdd, onOpenEvent, onOpenProduct, toast, children }: Props) {
   useViewed('profile_opened');
   useEffect(() => { document.title = 'Профиль — Я с вами'; }, []);
   const back = onBack && <button className="back" onClick={onBack}>← Все события</button>;
@@ -44,7 +49,7 @@ export function ProfileScreen({ name, hostId, city, onLogin, onBack, onSettings,
   return (
     <>
       {hostId ? (
-        <OwnHost id={hostId} city={city} back={back} settings={settings} onPeople={onPeople} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
+        <OwnHost id={hostId} city={city} back={back} settings={settings} onPeople={onPeople} onReviews={onReviews} onAdd={onAdd} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct} toast={toast}
           fallback={<><Plain name={name} city={city} back={back} settings={settings} />{people}</>} />
       ) : <><Plain name={name} city={city} back={back} settings={settings} />{people}</>}
 
@@ -78,14 +83,30 @@ interface OwnHostProps {
   back: ReactNode;
   settings: ReactNode;
   onPeople: (() => void) | null;
+  onReviews: () => void;
+  onAdd: (kind: AddKind) => void;
   fallback: ReactNode;
   onOpenEvent: (event: CollectedEventItem) => void;
   onOpenProduct: (product: ProductItem) => void;
   toast: (text: string) => void;
 }
 
-/** Страница организатора — как её видят другие, с «Поделиться профилем»; её события — в «Моих событиях» ниже. */
-function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
+/** Пустая страница: что добавить, чтобы её увидели в «Услугах». */
+function FillPage({ onAdd }: { onAdd: (kind: AddKind) => void }) {
+  return (
+    <div className="group fill-page">
+      <b>Наполните страницу</b>
+      <small>Добавьте, что вы ведёте, — и её увидят в «Услугах» и поиске.</small>
+      {FILL.map(([kind, label]) => (
+        <button key={kind} className="row" onClick={() => onAdd(kind)}><span className="grow">{label}</span><span className="chev" aria-hidden="true">›</span></button>
+      ))}
+    </div>
+  );
+}
+const FILL: [AddKind, string][] = [['service', 'Добавить услугу'], ['event', 'Добавить событие']];
+
+/** Страница — как её видят другие; «поделиться» ссылкой — значок в шапке, пост в канал — «Опубликовать расписание». */
+function OwnHost({ id, city, back, settings, onPeople, onReviews, onAdd, fallback, onOpenEvent, onOpenProduct, toast }: OwnHostProps) {
   const { host, loaded, failed } = useHost(id);
   const [posting, setPosting] = useState(false);
   // Страницы нет (профиль отклонён командой) — профиль как у всех.
@@ -93,20 +114,19 @@ function OwnHost({ id, city, back, settings, onPeople, fallback, onOpenEvent, on
   if (!host) return <div className="state"><div className="spinner" role="status" aria-label="Загрузка" /></div>;
   const share = () => shareLink(hostLink(id), `${host.name} — ${city}`, toast);
   return (
-    <HostProfile host={host} loaded={loaded} city={city} own events={false} onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
+    <HostProfile host={host} loaded={loaded} city={city} own events onOpenEvent={onOpenEvent} onOpenProduct={onOpenProduct}
       back={back}
       tools={<><HeroButton icon="share" label="Поделиться профилем" onClick={share} />{settings}</>}
       lead={(
         <>
+          <button className="cta alt schedule-cta" onClick={() => setPosting(true)}>Опубликовать расписание</button>
+          {emptyPage(host) && <FillPage onAdd={onAdd} />}
           {onPeople && <PeopleSearchCard onOpen={onPeople} />}
-          {emptyPage(host) && (
-            <p className="note">Страница пока пустая: добавьте услугу, товар или событие — и её увидят в «Услугах».</p>
-          )}
-          <div className="profile-share">
-            <button className="cta alt" onClick={share}>Поделиться профилем</button>
-            <button className="cta alt" onClick={() => setPosting(true)}>Опубликовать пост в канал</button>
-          </div>
-          <ChannelPostSheet open={posting} name={host.name} onClose={() => setPosting(false)}
+          <button className="group people-card row-card" onClick={onReviews}>
+            <span className="grow"><b>Отзывы</b><small>{reputation(host.feedback) ?? 'Ссылка для клиентов и бонус за отзыв'}</small></span>
+            <span className="chev" aria-hidden="true">›</span>
+          </button>
+          <ChannelPostSheet key={String(loaded)} open={posting} host={host} onClose={() => setPosting(false)}
             onPublish={(post) => { setPosting(false); postToChannel(id, hostLink(id), post, toast); }} />
         </>
       )} />

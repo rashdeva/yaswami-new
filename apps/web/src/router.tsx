@@ -12,6 +12,8 @@ import { foundToAsk, skipFound, skippedFound } from './found.ts';
 import { FoundScreen } from './screens/FoundScreen.tsx';
 import { useFeature } from './hooks/useFeature.ts';
 import { useHostSelf } from './hooks/useHostFeedback.ts';
+import { useHost } from './hooks/useHosts.ts';
+import { HostFeedback } from './screens/HostFeedback.tsx';
 import { contactMatch, useHostSearches } from './hooks/useHostSearches.ts';
 import { useCity, useSession } from './hooks/useSession.ts';
 import { SourceSuggest } from './screens/SourceSuggest.tsx';
@@ -97,7 +99,7 @@ function FeedPage() {
         name={me.user.first_name} username={me.user.username} items={found}
         onLater={() => setSkipped(skipFound(found.map((f) => f.id)))}
         onConfirm={async (picked, rest) => {
-          // «Это не мои» и снятые отметки — больше не спрашиваем; подтверждённые открываются в «Моих событиях».
+          // «Это не мои» и снятые отметки — больше не спрашиваем; подтверждённые открываются в «Моих записях».
           if (!picked.length) return setSkipped(skipFound(found.map((f) => f.id)));
           await claimMany(picked);
           setSkipped(skipFound(rest.map((f) => f.id)));
@@ -247,7 +249,7 @@ function ProductPage() {
 }
 const productRoute = createRoute({ getParentRoute: () => app, path: '/products/$id', component: ProductPage });
 
-/** Добавить событие, товар или услугу: форм нет, экран отправляет в бота. Открыт и гостю: войти нужно только в Telegram. */
+/** Добавить событие или услугу (товары пока скрыты): форм нет, экран отправляет в бота. Открыт и гостю: войти нужно только в Telegram. */
 function AddPage() {
   const { kind } = addRoute.useSearch();
   const { onBack } = useShell();
@@ -289,31 +291,41 @@ function Private() {
 }
 const personal = createRoute({ getParentRoute: () => app, id: 'private', component: Private });
 
-/** Мои события — в профиле вошедшего. */
-function MyEvents() {
+/** Мои записи — вкладка таббара: события, на которые человек записался или заглядывал, и свои. */
+function MyTickets() {
   const navigate = useNavigate();
   const { events, collected: seen, total, failed } = useMyEvents();
   const { onKind } = useShell();
-  const { me } = useSession();
-  // Аудитория есть у того, кто ведёт события или услуги: у остальных запрос не делаем.
-  const audience = useContacts(!!me?.host_id || (events ?? []).some((e) => e.is_host));
   if (failed) return <Failed error={failed} />;
   if (total === null) return <Spinner />;
   return (
     <ListScreen
       events={events ?? []}
       collected={seen}
-      lead={<Claims />}
-      tail={audience && <Audience people={audience} />}
       onOpen={(id) => void navigate({ to: '/events/$id', params: { id } })}
       onOpenCollected={(item) => void navigate({ to: '/e/$id', params: { id: item.id } })}
-      onNew={() => void navigate({ to: '/add' })}
+      onFeed={() => void navigate({ to: '/' })}
+      onServices={() => void navigate({ to: '/services' })}
       onKind={onKind}
     />
   );
 }
+const tickets = createRoute({ getParentRoute: () => personal, path: '/my/events', component: MyTickets });
 
-/** Профиль: открыт и гостю — у него вход; у вошедшего — его страница, как её видят другие, и мои события. */
+/** Под своей страницей: что подтвердить своим, аудитория и «Добавить». */
+function PageTools() {
+  const navigate = useNavigate();
+  const audience = useContacts(true);
+  return (
+    <>
+      <Claims />
+      {audience && <Audience people={audience} />}
+      <div className="main"><div><button className="cta" onClick={() => void navigate({ to: '/add' })}>Добавить событие или услугу</button></div></div>
+    </>
+  );
+}
+
+/** Профиль: открыт и гостю — у него вход; у вошедшего — его страница, как её видят другие, и её управление. Записи — во вкладке. */
 function ProfilePage() {
   const navigate = useNavigate();
   const { me, canLogin, city } = useSession();
@@ -327,9 +339,11 @@ function ProfilePage() {
       onLogin={!me && canLogin ? () => startLogin('/my') : null} onBack={onBack}
       onSettings={() => void navigate({ to: '/my/settings' })}
       onPeople={me && canSearchPeople ? () => void navigate({ to: '/people' }) : null}
+      onReviews={() => void navigate({ to: '/reviews' })}
+      onAdd={(kind) => void navigate({ to: '/add', search: { kind } })}
       onOpenEvent={(event) => void navigate({ to: '/e/$id', params: { id: event.id } })}
       onOpenProduct={(product) => void navigate({ to: '/products/$id', params: { id: product.id } })}>
-      {me && <MyEvents />}
+      {me && <PageTools />}
     </ProfileScreen>
   );
 }
@@ -358,6 +372,21 @@ function PeoplePage() {
   return <PeopleScreen searches={searches} matches={matches} runsLeft={runsLeft} city={city} onRun={run} onContact={contactMatch} toast={toast} />;
 }
 const people = createRoute({ getParentRoute: () => personal, path: '/people', component: PeoplePage });
+
+/** Отзывы о себе: что пишут, ссылка для клиентов и бонус за отзыв. */
+function ReviewsPage() {
+  const { self } = useHostSelf(true);
+  const { onBack } = useShell();
+  const { host } = useHost(self?.host_id ?? '');
+  if (!self || !host) return <Spinner />;
+  return (
+    <>
+      {onBack && <button className="back" onClick={onBack}>← Профиль</button>}
+      <HostFeedback host={host} own />
+    </>
+  );
+}
+const reviews = createRoute({ getParentRoute: () => personal, path: '/reviews', component: ReviewsPage });
 
 // Формы создания больше нет: событие, как товар и услугу, человек описывает боту (экран «Добавить»). Старый адрес ведёт туда.
 const create = createRoute({ getParentRoute: () => personal, path: '/new', beforeLoad: () => { throw redirect({ to: '/add', search: { kind: 'event' }, replace: true }); } });
@@ -393,7 +422,7 @@ const edit = createRoute({ getParentRoute: () => personal, path: '/events/$id/ed
 const editSection = createRoute({ getParentRoute: () => personal, path: '/events/$id/edit/$section', component: () => <EditPage {...editSection.useParams()} /> });
 
 export const router = createRouter({
-  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, personal.addChildren([people, create, event, edit, editSection])])]),
+  routeTree: root.addChildren([app.addChildren([feed, shelfRoute, directionRoute, allRoute, collected, hostsRoute, serviceGroupRoute, oldHostsRoute, hostRoute, productsRoute, productRoute, addRoute, searchRoute, list, settingsRoute, personal.addChildren([tickets, people, reviews, create, event, edit, editSection])])]),
   defaultNotFoundComponent: () => <Navigate to="/" replace />, // незнакомый адрес — на витрину
 });
 
