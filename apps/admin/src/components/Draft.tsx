@@ -35,7 +35,10 @@ export function Draft({ draft, text, onEdit, onSave, onSend, onReject, from, cla
         <InputGroupAddon align="block-start" className="flex-wrap border-b border-dashed">
           <SparklesIcon />
           <span>
-            {agent ? `Агент «${AGENTS[agent].name}»` : 'Агент'} предлагает {draft.meta?.reply_to ? 'ответить в чате' : 'написать'}
+            {/* Черновик не агента — наше сообщение, которое не ушло: сборщик вернул его сюда с причиной. */}
+            {draft.author.startsWith('agent')
+              ? `${agent ? `Агент «${AGENTS[agent].name}»` : 'Агент'} предлагает ${draft.meta?.reply_to ? 'ответить в чате' : 'написать'}`
+              : 'Ваше сообщение не ушло — можно поправить, выбрать другой аккаунт и отправить снова'}
           </span>
           {draft.meta?.source_url && (
             <span className="ml-auto"><ExternalLink href={draft.meta.source_url} icon>сообщение</ExternalLink></span>

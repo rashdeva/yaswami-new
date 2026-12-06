@@ -31,6 +31,10 @@ const WRITE_BUTTONS_MAX = 3;
 export const eventUrl = (id: string) =>
   bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=${id}` : `${settings.publicUrl}/?startapp=${id}`;
 
+/** Страница организатора: мини-приложение (startapp=h_<id без дефисов>, как hostLink в apps/web), а пока имя бота неизвестно — сайт. */
+export const hostUrl = (id: string) =>
+  bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=h_${id.replaceAll('-', '')}` : `${settings.publicUrl}/hosts/${id}`;
+
 /** Экран «Поиск людей» в мини-приложении (startapp=people), а пока имя бота неизвестно — сайт. */
 export const peopleUrl = () => (bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=people` : `${settings.publicUrl}/people`);
 
@@ -86,7 +90,7 @@ export const templates = {
         ['💬', `${cut(f.first_name, GUEST_NAME_SHORT)}: ${starsOf(f.rating)}${f.comment ? ` ${cut(f.comment, COMMENT_SHOWN)}` : ''}`]),
       ...(fresh.length > FRESH_SHOWN ? [['…', `и ещё ${fresh.length - FRESH_SHOWN}${'event' in of ? ' — все отзывы на странице события' : ''}`] as [string, string]] : []),
     ],
-    buttons: ['event' in of ? open(of.event) : { text: 'Открыть мою страницу', url: `${settings.publicUrl}/hosts/${of.host.id}` }],
+    buttons: ['event' in of ? open(of.event) : { text: 'Открыть мою страницу', url: hostUrl(of.host.id) }],
   }),
   /** Организатору: событие создано из его сообщения боту. */
   event_created: ({ event }: { event: Event }): Card => ({

@@ -15,7 +15,7 @@ export async function shareHost(db: Db, actor: User, id: string, { text, button_
   const user_id = await telegramIdOf(db, actor.id);
   if (!user_id) throw new AppError('no_telegram', 409); // делиться карточкой можно только из Telegram
   const h = await getHost(db, id);
-  const url = bot.username ? `https://t.me/${bot.username}/${bot.appName}?startapp=h_${h.id.replaceAll('-', '')}` : h.url;
+  const url = h.url; // уже ссылка в мини-приложение (hostUrl)
   const base = { id: 'share', title: h.name, reply_markup: { inline_keyboard: [[{ text: button_text, url }]] } };
   const tries = [
     ...(h.photo_url ? [{ ...base, type: 'photo', photo_url: h.photo_url, thumbnail_url: h.photo_url, caption: text }] : []),

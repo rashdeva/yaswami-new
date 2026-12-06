@@ -301,16 +301,17 @@ export function createSender({ store, apiId, apiHash, key, report, reportTyping 
       rememberSent(row.account_id, sent.id);
       await store.messageStatus(row.id, 'sent');
     } catch (e) {
-      // PEER_FLOOD — Telegram ограничил аккаунт за сообщения незнакомым. Сообщение не теряем: возвращаем в черновики,
-      // а первые сообщения с аккаунта ставим на паузу — новая попытка только продлит ограничение (COLD_PAUSE_DAYS).
+      // Сообщение не теряем: возвращаем в черновики — в админке его можно отправить снова, с другого аккаунта.
+      // PEER_FLOOD — Telegram ограничил аккаунт за сообщения незнакомым: первые сообщения с него ставим на паузу,
+      // новая попытка только продлит ограничение (COLD_PAUSE_DAYS).
       if (code(e) === 'PEER_FLOOD') {
         const until = new Date(Date.now() + COLD_PAUSE_DAYS * 86_400_000);
-        await store.messageStatus(row.id, 'draft');
+        await store.returnToDraft(row.id, 'Не доставлено: Telegram ограничил первые сообщения с этого аккаунта — выберите другой');
         await store.accountUpdate(row.account_id, { cold_paused_until: until, last_error: `Telegram ограничил первые сообщения (PEER_FLOOD): пауза до ${until.toISOString().slice(0, 10)}` });
         log(`очередь: сообщение ${row.id} вернули в черновики — аккаунт ограничен Telegram (PEER_FLOOD)`);
         return;
       }
-      await store.messageStatus(row.id, 'failed');
+      await store.returnToDraft(row.id, `Не доставлено: ${code(e)}`);
       await store.accountUpdate(row.account_id, { last_error: `Не отправлено: ${code(e)}` });
       log(`очередь: сообщение ${row.id} не отправлено: ${code(e)}`);
     }

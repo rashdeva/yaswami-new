@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import type { CollectedEventItem, Event } from '@yaswami/core';
 import { ADDRESS_MAX, NAME_MAX } from '@yaswami/core';
 import type { Card } from './notifications.ts';
-import { sendCard, templates, toWidget, widgetHtml } from './notifications.ts';
+import { hostUrl, sendCard, templates, toWidget, widgetHtml } from './notifications.ts';
 import { settings } from './settings.ts';
 import { bot, parseIncoming } from './telegram.ts';
 
@@ -100,7 +100,7 @@ test('шаблоны: у каждого момента своя карточка
   assert.deepEqual([visit.label, visit.title, visit.rows], ['Как всё прошло?', 'Тайский массаж', [['👤', 'Лена'], ['⭐', 'Оцените, если были, — это займёт секунду'], ['🎁', 'За отзыв: −10% на следующий визит']]]);
   assert.deepEqual(toWidget(visit).reply_markup.inline_keyboard.map((row) => row.map((b) => 'callback_data' in b && b.callback_data.split(':')[2])), [['1', '2', '3', '4', '5'], ['0']]);
   const toMaster = templates.feedback_received({ host: { id: practice.id }, count: 3, average: 4, fresh: Array.from({ length: 5 }, () => ({ first_name: 'Аня', rating: 5, comment: null })) });
-  assert.deepEqual([toMaster.title, toMaster.rows.at(-1), toMaster.buttons[0]!.url.endsWith(`/hosts/${practice.id}`)], ['Ваши услуги', ['…', 'и ещё 2'], true]);
+  assert.deepEqual([toMaster.title, toMaster.rows.at(-1), toMaster.buttons[0]!.url], ['Ваши услуги', ['…', 'и ещё 2'], hostUrl(practice.id)]);
 
   const confirmed = templates.rsvp_confirmed({ event: { ...event, start_at: new Date('2026-11-14T00:00:00+07:00'), geo_address_json: null } });
   assert.equal(confirmed.label, 'Вы записаны');

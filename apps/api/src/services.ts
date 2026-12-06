@@ -19,6 +19,7 @@ import { illustrator } from './support.ts';
 import { fromOurBucket } from './media.ts';
 import { windowCounter } from './limits.ts';
 import { bot } from './telegram.ts';
+import { hostUrl } from './notifications.ts';
 import { eventFeedbackView, hostFeedbackEntries, hostFeedbackSummaries, hostFeedbackUrl, NO_FEEDBACK } from './feedback.ts';
 import { recordHostLead } from './inbox.ts';
 import { guestRegistered } from './rsvp-notices.ts';
@@ -650,7 +651,7 @@ function toHostListItem(h: HostRecord, all: Practice[], eventTopics: (string | u
   if (!practices.length && !eventTopics.length && !sells && !always) return null;
   const mentioned = new Set([...practices.map((p) => p.topic), ...eventTopics]);
   return {
-    ...hostCard(h), id: h.id, username: h.username, contact_url: h.username && `https://t.me/${h.username}`, url: `${settings.publicUrl}/hosts/${h.id}`,
+    ...hostCard(h), id: h.id, username: h.username, contact_url: h.username && `https://t.me/${h.username}`, url: hostUrl(h.id),
     topics: Object.keys(TOPIC_GUIDES).filter((t) => mentioned.has(t)), practices, upcoming_count: eventTopics.length,
     feedback, feedback_bonus: h.feedback_bonus, feedback_url: hostFeedbackUrl(h.id),
   };
@@ -695,12 +696,12 @@ const visibleMaker = ne(hosts.status, 'rejected');
 /** Товар для гостя. Город товара — город мастера; «Написать» ведёт в чат мастера с готовым текстом. */
 const toProductItem = ({ id, title, description, price, unit, category, photo_url, posted_at, announcement }: Product, h: HostRecord): ProductItem => {
   const url = `${settings.publicUrl}/products/${id}`;
-  const hostUrl = `${settings.publicUrl}/hosts/${h.id}`;
+  const host_url = hostUrl(h.id);
   return {
     id, title, description, price, unit, category, photo_url, posted_at, city_id: h.city_id,
-    host: { id: h.id, name: h.name, username: h.username, photo_url: hostCard(h).photo_url, url: hostUrl },
+    host: { id: h.id, name: h.name, username: h.username, photo_url: hostCard(h).photo_url, url: host_url },
     // Без ника написать некуда — ведём на страницу мастера.
-    contact_url: h.username ? productContactUrl(h.username, title, url) : hostUrl, source_url: announcement.url, url,
+    contact_url: h.username ? productContactUrl(h.username, title, url) : host_url, source_url: announcement.url, url,
   };
 };
 

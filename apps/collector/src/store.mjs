@@ -493,6 +493,14 @@ export function createStore(url) {
     claim: async (id) => (await sql`update messages set status = 'sending' where id = ${id} and status = 'queued' returning id`).length > 0,
     failStuck: () => sql`update messages set status = 'failed' where status = 'sending'`,
     messageStatus: (id, status) => sql`update messages set status = ${status} where id = ${id}`,
+    /**
+     * Не ушло: сообщение — снова черновик с причиной, а диалог — в «Ждут вас». Там его можно поправить, выбрать другой аккаунт
+     * и отправить ещё раз, как черновик агента.
+     */
+    returnToDraft: (id, reason) => sql.begin((tx) => [
+      tx`update messages set status = 'draft', meta = coalesce(meta, '{}'::jsonb) || ${sql.json({ reason })} where id = ${id}`,
+      tx`update conversations set attention = ${reason} where id = (select conversation_id from messages where id = ${id})`,
+    ]),
     /** Включённые Запросы организаторов: что ищут, ключевые слова (null — ещё не выведены) и кто организатор в Telegram. */
     activeSearches: () => sql`
       select s.id, s.query, s.keywords, h.telegram_id::float8 as host_telegram_id
