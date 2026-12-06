@@ -9,7 +9,8 @@ import { bot } from './telegram.ts';
 /**
  * Пост мастера в свой канал: аватар (делятся человеком, а не снимком из канала), его текст и кнопка с его подписью —
  * она открывает страницу в мини-приложении (ссылка, а не web_app: кнопки web_app в чужих чатах не работают).
- * Картинку Telegram не забрал — тот же пост текстом.
+ * Картинку берём, только если по ссылке правда JPEG: бот сохраняет любую ссылку, а скачивает её Telegram уже при
+ * отправке — на скрытый аватар t.me отвечает 404 с пустой GIF 1×1, и пост падает у человека с «!». Иначе — текстом.
  */
 export async function shareHost(db: Db, actor: User, id: string, { text, button_text }: HostShareInput): Promise<PreparedShareMessage> {
   const user_id = await telegramIdOf(db, actor.id);
@@ -18,7 +19,7 @@ export async function shareHost(db: Db, actor: User, id: string, { text, button_
   const url = h.url; // уже ссылка в мини-приложение (hostUrl)
   const base = { id: 'share', title: h.name, reply_markup: { inline_keyboard: [[{ text: button_text, url }]] } };
   const tries = [
-    ...(h.photo_url ? [{ ...base, type: 'photo', photo_url: h.photo_url, thumbnail_url: h.photo_url, caption: text }] : []),
+    ...(h.photo_url && await isJpeg(h.photo_url) ? [{ ...base, type: 'photo', photo_url: h.photo_url, thumbnail_url: h.photo_url, caption: text }] : []),
     { ...base, type: 'article', input_message_content: { message_text: text } },
   ];
   for (const result of tries) {
@@ -27,6 +28,16 @@ export async function shareHost(db: Db, actor: User, id: string, { text, button_
     console.error(`share ${result.type}: ${res.description}`);
   }
   throw new AppError('share_unavailable', 503); // фронт тогда делится ссылкой
+}
+
+/** По ссылке отдают JPEG — его Telegram примет фото в карточке. Не ответили за 3 секунды — считаем, что нет. */
+async function isJpeg(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(3000) });
+    return res.ok && (res.headers.get('content-type') ?? '').startsWith('image/jpeg');
+  } catch {
+    return false;
+  }
 }
 
 // Ответы под карточками события, которыми делились раньше (до декабря 2026): такие сообщения ещё лежат в чатах.

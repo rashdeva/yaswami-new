@@ -482,6 +482,10 @@ test('собранные события: витрина без входа, за�
   assert.equal((await app.request(`/hosts/${anna!.id}/share`, { method: 'POST' })).status, 401);
   await db.update(hosts).set({ photos: [{ source: 'telegram:anna_yoga/1', url: 'https://media.x/channel.jpg' }] }).where(eq(hosts.id, anna!.id));
   const stub = bot.call;
+  const realFetch = globalThis.fetch;
+  // Картинку проверяем HEAD-запросом: наш бакет отдаёт JPEG, t.me на скрытый аватар — 404 и GIF.
+  globalThis.fetch = async (input, init) => String(input).startsWith('https://media.x/') ? new Response(null, { headers: { 'content-type': 'image/jpeg' } })
+    : String(input).startsWith('https://t.me/i/userpic/') ? new Response(null, { status: 404, headers: { 'content-type': 'image/gif' } }) : realFetch(input, init);
   try {
     bot.call = async (method, body: any) => (sent.push([method, body]), body.result.type === 'photo' ? { ok: false } : { ok: true, result: { id: 'prep2', expiration_date: 1 } });
     sent.length = 0;
@@ -491,11 +495,18 @@ test('собранные события: витрина без входа, за�
     // текст и кнопка обязательны, кнопка — не длиннее 64 символов (предел Telegram)
     assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { text: 'x' })).status, 400);
     assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, { ...post, button_text: 'x'.repeat(65) })).status, 400);
+    // аватара у нас нет, а t.me отвечает пустой картинкой — сразу текстом, без фото, которое Telegram не отправит
+    await db.update(hosts).set({ photo_url: null }).where(eq(hosts.id, anna!.id));
+    sent.length = 0;
+    await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, post);
+    assert.deepEqual(sent.map(([, b]) => b.result.type), ['article']);
+    await db.update(hosts).set({ photo_url: ava }).where(eq(hosts.id, anna!.id));
     // бот не смог — 503: фронт делится ссылкой
     bot.call = async () => ({ ok: false, description: 'Bad Request' });
     assert.equal((await call(tma(20, 'Оля'), 'POST', `/hosts/${anna!.id}/share`, post)).status, 503);
   } finally {
     bot.call = stub;
+    globalThis.fetch = realFetch;
   }
 
   // страница события открывается по id из адреса; прошедшее тоже, несуществующее — 404
