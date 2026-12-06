@@ -277,6 +277,7 @@ console.log('cover ok');
     accountUpdate: async (_id, fields) => void Object.assign(account, fields),
     queued: async () => queue.filter((m) => m.status === 'queued'),
     messageStatus: async (id, status) => void (queue.find((m) => m.id === id).status = status),
+    returnToDraft: async (id, reason) => void Object.assign(queue.find((m) => m.id === id), { status: 'draft', reason }),
     claim: async (id) => { const m = queue.find((m) => m.id === id); if (m.status !== 'queued') return false; m.status = 'sending'; return true; },
     failStuck: async () => queue.filter((m) => m.status === 'sending').forEach((m) => (m.status = 'failed')),
   };
@@ -342,7 +343,8 @@ console.log('cover ok');
   queue.push({ id: 'm2', text: 'Без адреса', account_id: 'a1', peer_id: '42', peer_username: null, status: 'queued' });
   await sender.tick();
   assert.deepEqual(sentTo, [['tim', 'Здравствуйте!']]);
-  assert.deepEqual(queue.map((m) => m.status), ['sent', 'failed']);
+  assert.deepEqual(queue.map((m) => m.status), ['sent', 'draft'], 'не ушло — снова черновик, его можно отправить ещё раз');
+  assert.match(queue[1].reason, /^Не доставлено/);
   await handler({ isPrivate: true, message: { id: 900, out: true, message: 'Здравствуйте!', getChat: async () => user } });
   await handler({ isPrivate: true, message: { id: 901, out: true, message: 'пишу сам из Telegram', getChat: async () => user } });
   assert.deepEqual(reported.slice(1).map((m) => [m.direction, m.text]), [['out', 'пишу сам из Telegram']]);
@@ -368,7 +370,7 @@ console.log('cover ok');
   // Файл не из нашего бакета не качаем: сообщение не уходит.
   queue.push({ id: 'v2', text: '', account_id: 'a1', peer_id: '42', peer_username: 'tim', status: 'queued', meta: { media: [{ type: 'video', url: 'https://evil.example/x.mp4', mime_type: 'video/mp4', duration: 1, file_name: null }] } });
   await sender.tick();
-  assert.deepEqual(queue.slice(-2).map((m) => m.status), ['sent', 'failed']);
+  assert.deepEqual(queue.slice(-2).map((m) => m.status), ['sent', 'draft']);
   globalThis.fetch = realFetch;
   // На наш ответ в чате ответили — это уходит в API с адресом, куда отвечать; чужие разговоры в чате — нет.
   const group = { className: 'Channel', id: 500n, username: 'danang_chat' };

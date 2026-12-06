@@ -9,6 +9,7 @@ import { telegramIdOf } from './auth.ts';
 import type { Db } from './db/client.ts';
 import { hosts, practices, products } from './db/schema.ts';
 import { alertTeam } from './inbox.ts';
+import { hostUrl } from './notifications.ts';
 import { AppError, ownHost } from './services.ts';
 import { settings } from './settings.ts';
 
@@ -22,7 +23,6 @@ async function contactHost(db: Db, actor: User, city_id: string | undefined): Pr
   return host as HostRow & { username: string };
 }
 
-const hostUrl = (id: string) => `${settings.publicUrl}/hosts/${id}`;
 const who = (actor: User) => `${actor.first_name}${actor.username ? ` (@${actor.username})` : ''}`;
 
 /** Добавить свой товар. Тот же товар у мастера (то же название) второй раз не пишется: `product_exists`. */

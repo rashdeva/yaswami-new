@@ -17,7 +17,7 @@ import { createDb } from './db/client.ts';
 import { adminActions, blasts, collectorCursors, contacts, conversations, guests, hostSearches, hostSearchMatches, hosts, messages, photos, practices as practicesTable, practiceSignups, products, shelves, sources, sourceSearches, ticketTypes, topics as topicsTable, users, userActivity, visits, tgAccounts } from './db/schema.ts';
 import { afterCommit, audited } from './audit.ts';
 import { AppError, updateEvent } from './services.ts';
-import { notify } from './notifications.ts';
+import { hostUrl, notify } from './notifications.ts';
 import { moveCoversToBucket, saveUserPhoto } from './photos.ts';
 import { bucket, setBucket } from './bucket.ts';
 import { listCollectedForAdmin, requestNextCover, requestNextVideo } from './services.ts';
@@ -1202,7 +1202,7 @@ test('товары: гость видит одобренные и свежие �
   assert.deepEqual(all.categories, ['bakery', 'frozen', 'wear']);
   const first = all.entries[0]!;
   assert.deepEqual(Object.keys(first).sort(), ['category', 'city_id', 'contact_url', 'description', 'host', 'id', 'photo_url', 'posted_at', 'price', 'source_url', 'title', 'unit', 'url']);
-  assert.deepEqual([first.city_id, first.host.username, first.host.url, first.url], ['weligama', 'weli_cakes', `${settings.publicUrl}/hosts/${cakes.id}`, `${settings.publicUrl}/products/${honey!.id}`]);
+  assert.deepEqual([first.city_id, first.host.username, first.host.url, first.url], ['weligama', 'weli_cakes', hostUrl(cakes.id), `${settings.publicUrl}/products/${honey!.id}`]);
   assert.ok(first.contact_url.startsWith('https://t.me/weli_cakes?text='));
   assert.ok(decodeURIComponent(first.contact_url).endsWith(`Хочу заказать «Медовик порционно». Нашёл на Ясвами: ${first.url}`));
   assert.equal(first.source_url, 'https://t.me/producttest/1');
@@ -3438,7 +3438,7 @@ test('мастер сам добавляет товар и услугу: сво�
   assert.equal(made.status, 'pending');
   const [host] = await db.select().from(hosts).where(eq(hosts.id, made.host_id));
   assert.deepEqual([host!.user_id, host!.username, host!.telegram_id], [await uid(8201), 'u8201', 8201]);
-  assert.ok(made.host_url.endsWith(`/hosts/${made.host_id}`));
+  assert.equal(made.host_url, hostUrl(made.host_id));
   const guestSees = async () => ((await (await app.request('/products?category=frozen')).json()) as ProductList).entries.map((p) => p.title);
   assert.ok(!(await guestSees()).includes('Пельмени с говядиной'), 'до решения команды не виден');
   assert.equal((await call(lena, 'POST', '/products', { title: 'пельмени  с говядиной', category: 'frozen' })).status, 409, 'тот же товар второй раз');

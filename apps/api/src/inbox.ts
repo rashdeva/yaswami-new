@@ -1,6 +1,6 @@
 // Переписка (docs/agents-inbox.md): запись всего, что люди пишут боту и что бот или мы отвечаем, и операции админки.
 import { createCipheriv, randomBytes } from 'node:crypto';
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, like, sql } from 'drizzle-orm';
 import type {
   AccountCreateInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminOverview, AgentKey, Conversation, ConversationUpdateInput, DraftSendInput, InboxConversation, InboxFeed,
   LeadInput, MediaUploadInput, Message, MessageMedia, MessageMeta, OutgoingMedia,
@@ -214,7 +214,8 @@ async function draftReply(db: Db, conversation: Conversation, role: 'host' | 'hu
   const reply = await writing(conversation.id, role, (onText) => ask([{ role: 'system', content: facts }, ...history], onText));
   if (!reply) return;
   const whom = role === 'host' ? 'организатору' : replyTo ? 'в чат' : 'человеку';
-  await db.delete(messages).where(and(eq(messages.conversation_id, conversation.id), eq(messages.status, 'draft')));
+  // Прошлый черновик роли заменяем; наше сообщение, которое вернул сборщик (не доставлено), остаётся — его текст не теряем.
+  await db.delete(messages).where(and(eq(messages.conversation_id, conversation.id), eq(messages.status, 'draft'), like(messages.author, 'agent:%')));
   if (reply.text) {
     await db.insert(messages).values({
       conversation_id: conversation.id, direction: 'out', author: `agent:${role}`, text: reply.text, status: 'draft',
