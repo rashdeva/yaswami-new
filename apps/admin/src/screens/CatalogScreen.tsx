@@ -85,7 +85,7 @@ export function CatalogScreen({ status, query, onFilter, onKind }: Props) {
   const chosen = pending.filter((e) => selected.has(e.id)).map((e) => e.id);
   const toggle = (ids: string[], on: boolean) => setSelected((s) => { const n = new Set(s); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
   const decideChosen = async (to: 'approved' | 'rejected') => setSelected(await many.run(chosen, to));
-  const check = (e: AdminCollectedEvent) => e.status === 'pending' && <Check label={`Выбрать: ${e.title}`} checked={selected.has(e.id)} disabled={many.busy} onChange={(on) => toggle([e.id], on)} />;
+  const check = (e: AdminCollectedEvent) => e.status === 'pending' && <Check label={`Выбрать: ${e.title}`} checked={selected.has(e.id)} disabled={many.busy} onChange={(on) => toggle([e.id], on)} className="size-5" />;
 
   return (
     <Page title="Каталог" description={HINTS[status]}>
@@ -159,7 +159,7 @@ export function CatalogScreen({ status, query, onFilter, onKind }: Props) {
             // экрана, мимо нижнего отступа `pb-16` у прокрутки страницы (`Page`).
             <div className="sticky -bottom-16 flex flex-wrap items-center gap-2 border-t bg-background py-3">
               <label className="flex items-center gap-2">
-                <Check label="Выбрать все ждущие решения" checked={chosen.length === pending.length} disabled={many.busy} onChange={(on) => toggle(pending.map((e) => e.id), on)} />
+                <Check label="Выбрать все ждущие решения" checked={chosen.length === pending.length} disabled={many.busy} className="size-5" onChange={(on) => toggle(pending.map((e) => e.id), on)} />
                 <Hint>Все ждущие: {pending.length}</Hint>
               </label>
               <div className="ml-auto flex gap-2">
@@ -169,7 +169,12 @@ export function CatalogScreen({ status, query, onFilter, onKind }: Props) {
                 >
                   <Button variant="outline" disabled={!chosen.length || many.busy}>Отклонить ({chosen.length})</Button>
                 </Confirm>
-                <Button disabled={!chosen.length || many.busy} onClick={() => void decideChosen('approved')}>Одобрить ({chosen.length})</Button>
+                <Confirm
+                  title={`Одобрить выбранные: ${chosen.length}?`} action="Одобрить" destructive={false} onConfirm={() => void decideChosen('approved')}
+                  description="Иллюстратор сделает каждому обложку и ролик (это платно), потом события выйдут в ленту. Каждое решение — отдельная запись в «Журнале»."
+                >
+                  <Button disabled={!chosen.length || many.busy}>Одобрить ({chosen.length})</Button>
+                </Confirm>
               </div>
             </div>
           )}

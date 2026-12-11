@@ -36,8 +36,9 @@ export async function updateCollectedEventsStatus(db: Db, ctx: Ctx, { collected_
     try {
       result.collected_events.push(await audited(db, ctx, { action: 'admin_collected_events_update_status', entity: 'collected_event', id, input: { status } }, (tx) => s.updateCollectedEvent(tx, id, { status })));
     } catch (e) {
-      if (!(e instanceof AppError)) throw e;
-      result.failed.push({ id, error: e.code });
+      // Неожиданная ошибка не рвёт пачку: решённые до неё уже записаны, и ответ должен об этом сказать.
+      if (!(e instanceof AppError)) console.error('update-status', id, e);
+      result.failed.push({ id, error: e instanceof AppError ? e.code : 'internal' });
     }
   }
   return result;

@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { AdminCollectedEventView, CollectedUpdateInput, Wire } from '@yaswami/core';
+import { COLLECTED_BATCH_MAX } from '@yaswami/core';
 import { api } from '../api.ts';
 import { keys } from './keys.ts';
 import { useAct } from './useAct.ts';
@@ -48,19 +49,26 @@ export function useUpdateStatus() {
   const [busy, setBusy] = useState(false);
   const run = async (ids: string[], status: 'approved' | 'rejected'): Promise<Set<string>> => {
     setBusy(true);
-    try {
-      const { collected_events, failed } = await api.collectedUpdateStatus({ collected_event_ids: ids, status });
-      const summary = `${status === 'approved' ? 'Одобрено' : 'Отклонено'}: ${collected_events.length}` + (failed.length ? `. Не получилось: ${failed.length}` : '');
-      if (failed.length) toast.warning(summary);
-      else toast.success(summary);
-      return new Set(failed.map((f) => f.id));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Не получилось');
-      return new Set(ids);
-    } finally {
-      await client.invalidateQueries();
-      setBusy(false);
+    let done = 0;
+    const failed = new Set<string>();
+    // Сервер берёт не больше COLLECTED_BATCH_MAX за раз — «выбрать все» может дать больше.
+    for (let i = 0; i < ids.length; i += COLLECTED_BATCH_MAX) {
+      const chunk = ids.slice(i, i + COLLECTED_BATCH_MAX);
+      try {
+        const res = await api.collectedUpdateStatus({ collected_event_ids: chunk, status });
+        done += res.collected_events.length;
+        for (const f of res.failed) failed.add(f.id);
+      } catch (e) {
+        toast.error((e as Error).message);
+        for (const id of chunk) failed.add(id);
+      }
     }
+    await client.invalidateQueries();
+    setBusy(false);
+    const summary = `${status === 'approved' ? 'Одобрено' : 'Отклонено'}: ${done}` + (failed.size ? `. Не получилось: ${failed.size} — они остались выбранными` : '');
+    if (failed.size) toast.warning(summary);
+    else toast.success(summary);
+    return failed;
   };
   return { run, busy };
 }
