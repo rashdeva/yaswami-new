@@ -9,7 +9,7 @@ import type { AppConfig, User } from '@yaswami/core';
 import {
   MEDIA_MAX_BYTES,
   AccountCreateInput, AccountLoginInput, AccountMessageInput, AccountTypingInput, AccountUpdateInput, AdminActionListInput, BlastCreateInput, BlastRecipientsInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, CityCreateInput, CityUpdateInput,
-  AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
+  AdminGuestUpdateInput, CollectedListInput, CollectedUpdateInput, CollectedUpdateStatusInput, ConversationUpdateInput, CoverSetInput, DraftSendInput, DraftUpdateInput, EventCreateInput,
   CityFilterInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchDoneInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostShareInput, HostUpdateInput, InboxSendInput, LeadInput, MediaUploadInput, AdminProductListInput, ProductCreateInput, PracticeCreateInput, PracticeSignupInput, PracticeUpdateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, TicketTypeCreateInput, TicketTypeUpdateInput, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSearchInput, UserSelfUpdateInput, UserUpdateInput, VisitInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
@@ -100,6 +100,9 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
     .get('/candidates', async (c) => c.json(await admin.listTopicCandidates(db, TopicCandidateListInput.parse(c.req.query()))))
     .post('/', json(TopicCreateInput), async (c) => c.json(await admin.createTopic(db, ctx(c), c.req.valid('json')), 201))
     .patch('/:name', json(TopicUpdateInput), async (c) => c.json(await admin.updateTopic(db, ctx(c), c.req.param('name'), c.req.valid('json'))));
+  // Решение по пачке событий каталога — по той же причине отдельно.
+  const adminCollectedBatch: Hono<Env> = new Hono<Env>()
+    .post('/update-status', json(CollectedUpdateStatusInput), async (c) => c.json(await admin.updateCollectedEventsStatus(db, ctx(c), c.req.valid('json'))));
   // Витрина из полок (shelves.ts, ADR-0009) — по той же причине отдельно. Витрину видит и анонимный посетитель.
   const showcase: Hono<Env> = new Hono<Env>()
     .get('/', async (c) => c.json(await getShowcase(db, ShelfListInput.parse(c.req.query()))));
@@ -465,6 +468,7 @@ export function createApp({ db, botToken, config, webLogin: login, telegram }: O
   app.route('/host-searches/run', runHostSearches);
   app.route('/admin/hosts', adminHostFeedback);
   app.route('/sources', userSources); // после входа и запрета токенам ролей: только вошедшему человеку
+  app.route('/admin/collected-events', adminCollectedBatch); // после `.use('/admin/*')`: только команде
   app.route('/admin/topics', adminTopics); // после `.use('/admin/*')`: только команде
   app.route('/admin/source-searches', adminSourceSearches);
   app.route('/admin/shelves', adminShelves);

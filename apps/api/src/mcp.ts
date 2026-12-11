@@ -5,7 +5,7 @@ import * as z from 'zod';
 import type { CollectedEventItem, User } from '@yaswami/core';
 import {
   AccountCreateInput, AccountUpdateInput, AdminActionListInput, AdminActivityListInput, AdminContactListInput, AdminEventCreateInput, AdminEventListInput, AdminEventUpdateInput, AdminGuestUpdateInput, CityCreateInput, CityUpdateInput,
-  CityFilterInput, CollectedListInput, CollectedUpdateInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
+  CityFilterInput, CollectedListInput, CollectedUpdateInput, CollectedUpdateStatusInput, CoverSetInput, DraftSendInput, EventCreateInput, EventUpdateInput, HostCreateInput, HostFeedbackUpdateInput, HostSelfUpdateInput, HostSearchCreateInput, HostSearchMatchListInput, HostSearchRunInput, HostSearchUpdateInput, HostUpdateInput, InboxSendInput, AdminProductListInput, PracticeSignupInput, PracticeUpdateInput, PracticeCreateInput, ProductCreateInput, ProductListInput, ProductUpdateInput, RsvpInput, SearchInput, ShelfCreateInput, ShelfListInput, ShelfUpdateInput, SourceAddInput, SourceCreateInput, SourceSearchCreateInput, SourceUpdateInput, SOURCES_PER_DAY, PRACTICES_PER_DAY, PRODUCTS_PER_DAY, TEMPLATES, cityId, TopicCandidateListInput, TopicCreateInput, TopicUpdateInput, UserSelfUpdateInput,
   TicketTypeCreateInput, TicketTypeUpdateInput, UserSearchInput, UserUpdateInput, BlastCreateInput, BlastRecipientsInput,
 } from '@yaswami/core';
 import * as admin from './admin.ts';
@@ -477,6 +477,11 @@ function buildServer(db: Db, actor: User, scope: TokenScope | null, team: boolea
       title: 'Edit or moderate a catalog event', shape: { collected_event_id, ...CollectedUpdateInput.shape },
       description: `Change fields of a catalogue event (title, time, place, price, contact…) and/or decide on it: status approved — it gets its cover and video made and then appears in the public catalogue; rejected — hidden everywhere (also takes a published event down). Only passed fields change. Call it only when someone from the team told you the change or decision for this very event. Logged; undo with admin_actions_undo.`,
     }, ({ collected_event_id: id, ...input }) => admin.updateCollectedEvent(db, ctx, id, input));
+
+    tool('admin_collected_events_update_status', {
+      title: 'Approve or reject several catalogue events', shape: CollectedUpdateStatusInput.shape,
+      description: `Decide on several catalogue events at once: status approved — each gets its cover and video made and then appears in the public catalogue; rejected — hidden everywhere. Each event is its own journal entry, undone one by one; an event that fails (not_found) does not stop the rest and comes back in \`failed\`. ${ONLY_TEAM}`,
+    }, (a) => admin.updateCollectedEventsStatus(db, ctx, a));
 
     tool('admin_collected_events_delete', {
       title: 'Remove catalogue event', destructive: true, shape: { collected_event_id },

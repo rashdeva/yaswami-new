@@ -1,7 +1,9 @@
 // Каталог: собранные события любого статуса, одно событие с записавшимися, обложки, правки команды и очередь «По одному».
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import type { AdminCollectedEventView, CollectedUpdateInput, Wire } from '@yaswami/core';
+import { COLLECTED_BATCH_MAX } from '@yaswami/core';
 import { api } from '../api.ts';
 import { keys } from './keys.ts';
 import { useAct } from './useAct.ts';
@@ -36,6 +38,39 @@ export function useCatalogActions() {
     /** Перерисовать обложку и ролик: отменяется, пока очередь не взяла событие. */
     redo: useAct(api.collectedRedo, { undo }),
   };
+}
+
+/**
+ * Решение по выбранным событиям одним запросом (`admin_collected_events_update_status`). Каждое событие — своя строка
+ * журнала, отменить — оттуда. Один итоговый тост; ключи, по которым не вышло, возвращаются — они остаются выбранными.
+ */
+export function useUpdateStatus() {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const run = async (ids: string[], status: 'approved' | 'rejected'): Promise<Set<string>> => {
+    setBusy(true);
+    let done = 0;
+    const failed = new Set<string>();
+    // Сервер берёт не больше COLLECTED_BATCH_MAX за раз — «выбрать все» может дать больше.
+    for (let i = 0; i < ids.length; i += COLLECTED_BATCH_MAX) {
+      const chunk = ids.slice(i, i + COLLECTED_BATCH_MAX);
+      try {
+        const res = await api.collectedUpdateStatus({ collected_event_ids: chunk, status });
+        done += res.collected_events.length;
+        for (const f of res.failed) failed.add(f.id);
+      } catch (e) {
+        toast.error((e as Error).message);
+        for (const id of chunk) failed.add(id);
+      }
+    }
+    await client.invalidateQueries();
+    setBusy(false);
+    const summary = `${status === 'approved' ? 'Одобрено' : 'Отклонено'}: ${done}` + (failed.size ? `. Не получилось: ${failed.size} — они остались выбранными` : '');
+    if (failed.size) toast.warning(summary);
+    else toast.success(summary);
+    return failed;
+  };
+  return { run, busy };
 }
 
 /**

@@ -2,7 +2,7 @@
 import type {
   AccountCreateInput, AccountUpdateInput, AdminAction, AdminActionList, AdminActionListInput, AdminActivityList, AdminActivityListInput, AdminCollectedEvent, AdminCollectedEventView, AdminContact,
   AdminEventCreateInput, AppConfig, AdminEventItem, AdminEventListInput, AdminEventUpdateInput, AdminEventView, City, CityCreateInput, CityUpdateInput, HostCreateInput, SourceCreateInput, AdminFeedback, AdminGuest, AdminGuestUpdateInput, AdminHostView, AdminOverview, AdminShelf, AdminSource, AdminTopic, CollectedEventItem, ShelfCreateInput, ShelfUpdateInput, TopicCandidate, TopicCreateInput, TopicUpdateInput,
-  AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
+  AdminUser, AdminUserView, CollectedListInput, CollectedUpdateInput, CollectedUpdateStatusInput, CollectedUpdateStatusResult, Conversation, ConversationUpdateInput, DraftSendInput, EventView, AdminHost, AdminHostListItem, AdminProduct, AdminProductList, AdminProductListInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput, InboxConversation, SourceSearch, SourceSearchCreateInput, SourceUpdateInput,
   Blast, BlastCreateInput, BlastList, BlastRecipientGroup, BlastRecipients, InboxFeed, InboxSendInput, MediaUploadInput, Message, OutgoingMedia, SseEvent, TgAccount, TicketType, TicketTypeCreateInput, TicketTypeUpdateInput, User, UserUpdateInput, Wire,
 } from '@yaswami/core';
 import { sseEvents } from '@yaswami/core';
@@ -206,6 +206,7 @@ export const api = {
   collectedEvents: (input: CollectedListInput = {}) => request<AdminCollectedEvent[]>('GET', `/admin/collected-events${qs(input)}`),
   collectedEvent: (event: string) => request<Wire<AdminCollectedEventView>>('GET', `/admin/collected-events/${id(event)}`),
   collectedUpdate: (event: string, input: CollectedUpdateInput) => request<AdminCollectedEvent>('PATCH', `/admin/collected-events/${id(event)}`, input),
+  collectedUpdateStatus: (input: CollectedUpdateStatusInput) => request<CollectedUpdateStatusResult>('POST', '/admin/collected-events/update-status', input),
   collectedDelete: (event: string) => request<void>('DELETE', `/admin/collected-events/${id(event)}`),
   collectedRedo: (event: string) => request<void>('POST', `/admin/collected-events/${id(event)}/redo`),
   covers: () => request<Cover[]>('GET', '/admin/covers'),
