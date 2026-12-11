@@ -13,6 +13,7 @@ export const ACTIONS: Record<string, string> = {
   admin_events_ticket_types_delete: 'Удалён тип билета',
   admin_events_feedback_delete: 'Удалён отзыв',
   admin_collected_events_update: 'Изменено событие каталога',
+  admin_collected_events_update_status: 'Решение по событию каталога',
   admin_collected_events_delete: 'Удалено событие каталога',
   admin_collected_events_redo: 'Перерисовка обложки и ролика',
   admin_covers_set: 'Решение по обложке',

@@ -1,6 +1,7 @@
 // «Ждут решения» в «Ленте»: события каталога, услуги, мастера и товары, которые ждут решения команды, —
 // одной очередью с решением по строке и пачкой. Что именно делает решение — lib/moderation.ts и hooks/useModeration.ts.
 import { useState } from 'react';
+import { Check } from '@/components/Check';
 import { Confirm } from '@/components/Confirm';
 import { EntityLink, ExternalLink } from '@/components/EntityLink';
 import { LoadMore } from '@/components/Page';
@@ -12,11 +13,6 @@ import { Marker, MarkerContent } from '@/components/ui/marker';
 import { useModeration } from '@/hooks/useModeration';
 import type { Decision } from '@/lib/moderation';
 import { moderationTotal } from '@/lib/moderation';
-
-/** Чекбокса shadcn в админке нет — нативный; он же `input`, поэтому клавиши ленты (useInboxKeys) его не трогают. */
-const Check = ({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) => (
-  <input type="checkbox" aria-label={label} className="size-4 accent-primary" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-);
 
 export function ModerationQueue() {
   const { groups, busy, moreProducts, decide, decideMany } = useModeration();

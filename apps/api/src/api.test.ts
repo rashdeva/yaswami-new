@@ -5,7 +5,7 @@ import { after, before, beforeEach, mock, test } from 'node:test';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
-import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
+import type { AdminHostFeedback, AdminShelf, Showcase, AdminTopic, TopicCandidate, TopicItem, AdminHostListItem, AdminHostView, AdminAction, AdminActionList, AdminCollectedEvent, CollectedUpdateStatusResult, AdminGuest, AdminOverview, AdminSource, City, CollectedEventItem, Contact, Conversation, EventView, Host, HostItem, HostSearch, HostSearchList, HostSearchMatchList, HostListItem, InboxFeed, Me, Message, Practice, PracticeSignup, PracticeSubmission, AdminProduct, AdminProductList, ProductSubmission, ProductItem, ProductList, SearchEntry, SearchResult, SourceSearch, TgAccount } from '@yaswami/core';
 import { createApp } from './app.ts';
 import { DRAFT_PLACEHOLDER, handleUpdate, REPLIES, resetBotLimits, welcomePhotoUrl } from './bot.ts';
 import { collectedSlug, MEDIA_MAX_BYTES, collectedWhen, messageWithMedia, externalEventColumns, isoInZone, sseEvents, TOPIC_GUIDES } from '@yaswami/core';
@@ -1583,6 +1583,13 @@ test('переписка: бот пишет всё в базу, админ от�
   const restored = (await adminEvents()).find((e) => e.id === 'danangevent-7-0') as unknown as CollectedEventItem;
   assert.equal(restored.video_url, 'https://files-cdn.x.ai/a/old.mp4');
   assert.ok(restored.cover_url);
+  // Пачка одним запросом: каждое событие решается и пишется в журнал отдельно, несуществующее не мешает остальным.
+  const batch = (await (await call(admin, 'POST', '/admin/collected-events/update-status', { collected_event_ids: ['danangevent-7-0', 'нет-такого'], status: 'rejected' })).json()) as CollectedUpdateStatusResult;
+  assert.deepEqual([batch.collected_events.map((e) => [e.id, e.status]), batch.failed], [[['danangevent-7-0', 'rejected']], [{ id: 'нет-такого', error: 'not_found' }]]);
+  assert.deepEqual([(await lastAction())!.action, (await lastAction())!.entity_id], ['admin_collected_events_update_status', 'danangevent-7-0']);
+  assert.equal((await call(admin, 'POST', '/admin/collected-events/update-status', { collected_event_ids: [], status: 'approved' })).status, 400);
+  // Обложка уже проверена — одобренное снова сразу выходит в ленту.
+  assert.equal(((await tool('admin_collected_events_update_status', { collected_event_ids: ['danangevent-7-0'], status: 'approved' })) as CollectedUpdateStatusResult).collected_events[0]!.status, 'published');
   // Снять с публикации и удалить.
   assert.equal((await tool('admin_collected_events_update', { collected_event_id: 'danangevent-7-0', status: 'rejected' })).status, 'rejected');
   assert.equal(await inFeed(), false);
@@ -3308,6 +3315,7 @@ const ADMIN_PAIRS: Record<string, string> = {
   admin_collected_events_list: 'GET /admin/collected-events',
   admin_collected_events_get: 'GET /admin/collected-events/:id',
   admin_collected_events_update: 'PATCH /admin/collected-events/:id',
+  admin_collected_events_update_status: 'POST /admin/collected-events/update-status',
   admin_collected_events_delete: 'DELETE /admin/collected-events/:id',
   admin_collected_events_redo: 'POST /admin/collected-events/:id/redo',
   admin_topics_list: 'GET /admin/topics',
@@ -4024,6 +4032,7 @@ const CASES: Record<string, (w: World) => Case | Promise<Case>> = {
   admin_events_ticket_types_delete: (w) => ({ args: { event_ticket_type_id: w.t2 }, params: { id: w.t2 }, entity_id: w.eventId }),
   admin_events_feedback_delete: (w) => ({ args: { event_id: w.eventId, user_id: w.guestId }, params: { id: w.eventId, user_id: w.guestId }, entity_id: w.eventId }),
   admin_collected_events_update: (w) => ({ args: { collected_event_id: w.slug, title: 'Баня на углях' }, params: { id: w.slug }, body: { title: 'Баня на углях' }, entity_id: w.slug }),
+  admin_collected_events_update_status: (w) => ({ args: { collected_event_ids: [w.slug], status: 'rejected' }, body: { collected_event_ids: [w.slug], status: 'rejected' }, entity_id: w.slug }),
   admin_collected_events_delete: (w) => ({ args: { collected_event_id: w.slug }, params: { id: w.slug }, entity_id: w.slug }),
   admin_collected_events_redo: (w) => ({ args: { collected_event_id: w.slug }, params: { id: w.slug }, entity_id: w.slug }),
   admin_covers_set: (w) => ({ args: { id: w.slug }, params: { id: w.slug }, body: {}, entity_id: w.slug }),

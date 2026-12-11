@@ -1,6 +1,6 @@
 // Каталог из анонсов глазами команды: собранные события любого статуса, профили их организаторов (hosts) и товары мастеров.
 import { and, asc, count, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
-import type { AdminCollectedEvent, AdminCollectedEventView, AdminHost, AdminHostListItem, AdminHostView, AdminProduct, AdminProductList, AdminProductListInput, CollectedUpdateInput, HostCreateInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput } from '@yaswami/core';
+import type { AdminCollectedEvent, AdminCollectedEventView, AdminHost, AdminHostListItem, AdminHostView, AdminProduct, AdminProductList, AdminProductListInput, CollectedUpdateInput, CollectedUpdateStatusInput, CollectedUpdateStatusResult, HostCreateInput, HostUpdateInput, Practice, PracticeUpdateInput, ProductUpdateInput } from '@yaswami/core';
 import { normalUsername, productTitleKey } from '@yaswami/core';
 import type { Ctx } from '../audit.ts';
 import { audited } from '../audit.ts';
@@ -8,6 +8,7 @@ import { assertLibrarianMayEditEvent } from '../librarian.ts';
 import type { Db } from '../db/client.ts';
 import { events, guests, hosts, practices, practiceSignups, products, users } from '../db/schema.ts';
 import * as s from '../services.ts';
+import { AppError } from '../services.ts';
 
 /** Событие афиши любого статуса с профилем организатора и теми, кто нажал «Записаться» (гости `pending_approval`). */
 export async function getCollectedEventSignups(db: Db, slug: string): Promise<AdminCollectedEventView> {
@@ -23,6 +24,23 @@ export async function getCollectedEventSignups(db: Db, slug: string): Promise<Ad
 export async function updateCollectedEvent(db: Db, ctx: Ctx, slug: string, input: CollectedUpdateInput): Promise<AdminCollectedEvent> {
   await assertLibrarianMayEditEvent(db, ctx, slug, input);
   return audited(db, ctx, { action: 'admin_collected_events_update', entity: 'collected_event', id: slug, input }, (tx) => s.updateCollectedEvent(tx, slug, input));
+}
+
+/**
+ * Решение по пачке событий. Каждое — своя транзакция и своя строка журнала: отменяется по одному, а событие,
+ * которое не вышло, остальным не мешает и возвращается в `failed`.
+ */
+export async function updateCollectedEventsStatus(db: Db, ctx: Ctx, { collected_event_ids, status }: CollectedUpdateStatusInput): Promise<CollectedUpdateStatusResult> {
+  const result: CollectedUpdateStatusResult = { collected_events: [], failed: [] };
+  for (const id of new Set(collected_event_ids)) {
+    try {
+      result.collected_events.push(await audited(db, ctx, { action: 'admin_collected_events_update_status', entity: 'collected_event', id, input: { status } }, (tx) => s.updateCollectedEvent(tx, id, { status })));
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      result.failed.push({ id, error: e.code });
+    }
+  }
+  return result;
 }
 
 /**

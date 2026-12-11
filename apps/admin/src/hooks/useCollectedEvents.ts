@@ -1,6 +1,7 @@
 // Каталог: собранные события любого статуса, одно событие с записавшимися, обложки, правки команды и очередь «По одному».
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import type { AdminCollectedEventView, CollectedUpdateInput, Wire } from '@yaswami/core';
 import { api } from '../api.ts';
 import { keys } from './keys.ts';
@@ -36,6 +37,32 @@ export function useCatalogActions() {
     /** Перерисовать обложку и ролик: отменяется, пока очередь не взяла событие. */
     redo: useAct(api.collectedRedo, { undo }),
   };
+}
+
+/**
+ * Решение по выбранным событиям одним запросом (`admin_collected_events_update_status`). Каждое событие — своя строка
+ * журнала, отменить — оттуда. Один итоговый тост; ключи, по которым не вышло, возвращаются — они остаются выбранными.
+ */
+export function useUpdateStatus() {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const run = async (ids: string[], status: 'approved' | 'rejected'): Promise<Set<string>> => {
+    setBusy(true);
+    try {
+      const { collected_events, failed } = await api.collectedUpdateStatus({ collected_event_ids: ids, status });
+      const summary = `${status === 'approved' ? 'Одобрено' : 'Отклонено'}: ${collected_events.length}` + (failed.length ? `. Не получилось: ${failed.length}` : '');
+      if (failed.length) toast.warning(summary);
+      else toast.success(summary);
+      return new Set(failed.map((f) => f.id));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Не получилось');
+      return new Set(ids);
+    } finally {
+      await client.invalidateQueries();
+      setBusy(false);
+    }
+  };
+  return { run, busy };
 }
 
 /**

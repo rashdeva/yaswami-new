@@ -107,6 +107,21 @@ export const CollectedUpdateInput = z
   .partial();
 export type CollectedUpdateInput = z.infer<typeof CollectedUpdateInput>;
 
+/**
+ * Решение по нескольким собранным событиям одним запросом. В Luma одобрение и отклонение — по одному событию
+ * (`calendars/events/approve`, `…/reject`), пачки нет; имя — как у `events/guests/update-status`.
+ */
+export const CollectedUpdateStatusInput = z.object({
+  collected_event_ids: z.array(z.string().min(1)).min(1).max(200).describe('Catalogue event ids'),
+  status: z.enum(['approved', 'rejected']).describe('approved: processed and published; rejected: hidden everywhere'),
+});
+export type CollectedUpdateStatusInput = z.infer<typeof CollectedUpdateStatusInput>;
+/** Что решилось и что нет: событие, которое не вышло (нет такого, уже удалено), остальным не мешает. */
+export interface CollectedUpdateStatusResult {
+  collected_events: AdminCollectedEvent[];
+  failed: { id: string; error: string }[];
+}
+
 /** Собранное событие для команды: любого статуса, с теми, кто нажал «Записаться». */
 export interface AdminCollectedEventView extends AdminCollectedEvent {
   signups: { id: User['id']; first_name: string; username: string | null; at: Date }[];
